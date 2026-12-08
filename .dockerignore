@@ -9,3 +9,15 @@ evidence/
 .claude/
 .cursor/
 .idea/
+
+CLAUDE.md
+
+CLAUDE.local.md
+
+.cursorignore
+
+.cursorindexingignore
+
+.cursorrules
+
+prompts/
