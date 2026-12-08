@@ -1,0 +1,53 @@
+# Internal development artifacts
+prompts/
+evidence/
+
+# Local development environment
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+/data/**
+!/data/README.md
+!/data/input/
+/data/input/**
+!/data/input/.gitkeep
+!/data/input/curriculos/
+/data/input/curriculos/**
+!/data/input/curriculos/.gitkeep
+!/data/storage/
+/data/storage/**
+!/data/storage/.gitkeep
+!/data/exports/
+/data/exports/**
+!/data/exports/.gitkeep
+!/data/logs/
+/data/logs/**
+!/data/logs/.gitkeep
+*.db
+*.sqlite*
+*.db-*
+.env
+.env.*
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.idea/
+.claude/settings.local.json
+
+# AI development environment - Claude Code
+.claude/
+CLAUDE.md
+CLAUDE.local.md
