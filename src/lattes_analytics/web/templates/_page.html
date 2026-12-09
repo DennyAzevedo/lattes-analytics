@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_ui.html" import filter_form, active_filters, context_bar, state_notice %}
+{% block title %}{{ title }} — Lattes Analytics{% endblock %}
+{% block content %}
+<h1 class="h3">{% block heading %}{{ title }}{% endblock %}</h1>
+{{ context_bar(reference, config) }}
+{% if state != "ready" %}
+{{ state_notice(state) }}
+{% else %}
+{% if fields != ("referencia",) %}{{ filter_form(fields, filters, options, path, reference) }}{{ active_filters(filters, fields) }}{% endif %}
+{% block page %}{% endblock %}
+{% endif %}
+{% endblock %}

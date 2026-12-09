@@ -1,0 +1,37 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import bars %}
+{% block page %}
+<section class="mb-4" aria-labelledby="t-up">
+  <h2 id="t-up" class="h5">Atualização curricular</h2>
+  <p class="small">Data primária: DATA-ATUALIZACAO do XML (DDMMAAAA). Faixas inclusivas em dias inteiros até a data de referência. Percentual sobre {{ update.curricula }} currículo(s) associado(s) de {{ update.persons }} pessoa(s). A data de atualização não indica produtividade.</p>
+  <div class="table-responsive"><table class="table table-sm small">
+    <caption>Pessoas por faixa de atualização e perfil.</caption>
+    <thead><tr><th scope="col">Faixa</th><th scope="col" class="text-end">Docentes</th><th scope="col" class="text-end">Discentes</th><th scope="col" class="text-end">Pessoas distintas</th><th scope="col" class="text-end">% dos currículos</th></tr></thead>
+    <tbody>{% for r in update.rows %}<tr><td>{{ label(r.key) }}</td><td class="text-end">{{ r.faculty }}</td><td class="text-end">{{ r.students }}</td><td class="text-end">{{ r.total }}</td><td class="text-end">{% if r.share is none %}—{% elif r.share.pct is none %}indisponível{% else %}{{ r.share.pct }}{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="mb-4" aria-labelledby="t-dates">
+  <h2 id="t-dates" class="h5">Data cadastral (CSV de orientadores) × XML</h2>
+  <p class="small">O CSV é evidência secundária e nunca substitui data XML ausente ou inválida.</p>
+  {{ bars("Pessoas por resultado da comparação.", dates, value_label="Pessoas") }}
+</section>
+<section class="mb-4" aria-labelledby="t-fffd">
+  <h2 id="t-fffd" class="h5">Caractere de substituição U+FFFD</h2>
+  <div class="table-responsive"><table class="table table-sm small">
+    <caption>CSVs: contagens separadas (somente colunas lidas pelo importador). Texto não é reconstruído.</caption>
+    <thead><tr><th scope="col">Fonte</th><th scope="col" class="text-end">Linhas de dados</th><th scope="col" class="text-end">Linhas afetadas</th><th scope="col" class="text-end">Ocorrências em campos de dados</th><th scope="col" class="text-end">Ocorrências no cabeçalho</th><th scope="col" class="text-end">Total (dados + cabeçalho)</th></tr></thead>
+    <tbody>{% for r in quality.csv %}<tr><td>{{ r.file_name }}</td><td class="text-end">{{ r.data_rows }}</td><td class="text-end">{{ r.rows_with_replacement }}</td><td class="text-end">{{ r.data_replacement_chars }}</td><td class="text-end">{{ r.header_replacement_chars }}</td><td class="text-end">{{ r.data_replacement_chars + r.header_replacement_chars }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="small">Arquivos CSV afetados: {{ quality.csv_files_affected }}. XMLs associados afetados: {{ quality.xml_fffd_files }} ({{ quality.xml_fffd_chars }} ocorrência(s)).</p>
+</section>
+<section class="mb-4" aria-labelledby="t-xml">
+  <h2 id="t-xml" class="h5">Arquivos XML e vínculos</h2>
+  <ul class="small">
+    {% for k, v in quality.xml_status.items() %}<li>{{ k }}: {{ v }}</li>{% endfor %}
+    <li>Vínculos sem orientador institucional associado: {{ quality.enrollments_without_advisor }} ({% for k, v in quality.advisor_status.items() %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %})</li>
+    <li>Vínculos indistinguíveis sinalizados: {{ quality.issues.get("indistinguishable_enrollment", 0) }}</li>
+    <li>Orientações com aliases conflitantes: {{ quality.issues.get("supervision_field_conflict", 0) }}</li>
+  </ul>
+  <p class="small">Ausência de correspondência de orientação externa não é tratada como erro. <a href="/importacao/problemas">Ver todos os problemas de importação</a>.</p>
+</section>
+{% endblock %}

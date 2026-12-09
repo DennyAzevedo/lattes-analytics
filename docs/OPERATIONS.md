@@ -1,4 +1,4 @@
-# Operação — INC-01 (fundação e ingestão)
+# Operação — INC-01 (fundação e ingestão) e INC-02 (visão geral e perfis)
 
 Requisito na máquina de destino: Docker com Compose. Python, uv e Node **não** são necessários no host.
 
@@ -56,13 +56,14 @@ e na página **Problemas de qualidade**.
 ## 3. Testes (Python 3.13 no container)
 
 ```bash
-docker build --target test -t lattes-claude-test:inc01 .   # use --network host se houver o problema de DNS
-docker run --rm lattes-claude-test:inc01                   # ruff check + ruff format --check + pytest
+docker build --target test -t lattes-claude-test:inc02 .   # use --network host se houver o problema de DNS
+docker run --rm lattes-claude-test:inc02                   # ruff check + ruff format --check + pytest
 scripts/smoke-synthetic.sh                                 # validação ponta a ponta em Docker com dados sintéticos
 ```
 
 O `smoke-synthetic.sh` usa um diretório temporário, a porta 18081 e o projeto `lattes-claude-smoke`.
-Ele nunca toca em `data/`. As evidências agregadas vão para `evidence/INC-01/`.
+Ele nunca toca em `data/`. Desde o INC-02 usa a fixture mínima integrada (`tests/fixtures/inc02.py`)
+e grava as evidências agregadas em `evidence/INC-02/` (o diretório pode ser passado como argumento).
 
 ## 4. Colunas dos CSVs
 
@@ -113,7 +114,58 @@ Registre somente resultados agregados (contagens, exit codes, PASS/FAIL e tempos
 `evidence/INC-01/real-data-operator.md`. Não registre nomes, IDs, títulos nem trechos de
 `import_issues`.
 
-## 6. Escopo do INC-01
+## 6. INC-02 — configuração institucional, data de referência e páginas
+
+### Configuração institucional (obrigatória para situação de vínculo e associação XML)
+
+Arquivo JSON fornecido pelo operador, por padrão `data/input/instituicao.json` (somente leitura no
+container). Outro caminho: `LATTES_INSTITUTION_CONFIG_FILE`. Nenhuma instituição ou curso é
+codificado na aplicação.
+
+```json
+{"institution": {"official_name": "Nome oficial da instituição", "aliases": ["Sigla", "Outro nome autorizado"]},
+ "courses": {"Nome do curso como no CSV": ["Nome do curso como aparece no Lattes"]}}
+```
+
+- Comparação exata após normalização (sem acento, caixa, pontuação); sem fuzzy matching.
+- `courses` é opcional: sem alias, o curso do Lattes precisa ser igual ao `CURSO` do CSV.
+- Sem o arquivo (ou inválido) a interface avisa; todos os vínculos ficam `INDETERMINADO` e nenhuma
+  orientação curricular é confirmada a um vínculo. A orientação institucional do CSV não é afetada.
+- Alterar o arquivo não exige reimportação (efeito na próxima requisição).
+
+### Data de referência
+
+ISO `AAAA-MM-DD`. Prioridade: parâmetro `referencia` da página > `LATTES_REFERENCE_DATE` >
+data corrente local do container. É exibida em todas as páginas e não exige reimportação. Para
+resultados reprodutíveis, fixe `LATTES_REFERENCE_DATE` (por exemplo num `compose.override.yaml`
+local, em `environment`).
+
+### Páginas
+
+| Rota | Conteúdo |
+|---|---|
+| `/painel` | Visão institucional (BF-01): métricas globais fixas, vínculos por nível/ano, situação curricular, atualização, orientandos, resumo de qualidade |
+| `/docentes`, `/docentes/{id}` | Lista pesquisável e perfil docente (BF-02) |
+| `/estudantes`, `/estudantes/{id}` | Lista pesquisável e perfil discente (BF-03) |
+| `/orientacoes` | Ocorrências, identidade, relações, pares e evidências (BF-04) |
+| `/formacao` | Formação acadêmica por categoria/situação/instituição/curso/ano (BF-05) |
+| `/qualidade` | Atualização, CSV × XML, U+FFFD e arquivos (BF-06) |
+
+`{id}` é o identificador interno da pessoa (não é ID Lattes nem CPF). Filtros são parâmetros GET;
+valores inválidos são ignorados e sinalizados. A metodologia está em `docs/METHODOLOGY.md`.
+
+### Mudança de esquema
+
+O INC-02 usa o esquema SQLite versão 2. Uma base publicada pelo INC-01 continua servindo `/` e
+`/importacao/problemas`; as páginas do INC-02 pedem reimportação até que ela seja feita
+(`docker compose exec app lattes-analytics import`).
+
+### Validação local com a base real (somente o operador)
+
+Além do roteiro do §5, crie `data/input/instituicao.json` com o nome oficial e os aliases
+autorizados, reimporte e confira as páginas. Registre somente agregados.
+
+## 7. Escopo do INC-01
 
 Inclui:
 - ingestão bruta;
@@ -129,4 +181,6 @@ Não inclui:
 - associação de autores por nome.
 
 Esses itens são de incrementos futuros. Plotly.js, NetworkX e OpenPyXL ainda não são dependências,
-porque o INC-01 não os utiliza.
+porque o INC-01 não os utiliza. No INC-02 os gráficos são barras SVG renderizadas no servidor a
+partir dos mesmos dados das tabelas (sem JavaScript de terceiros); Plotly.js continua previsto
+para gráficos mais complexos de incrementos posteriores.

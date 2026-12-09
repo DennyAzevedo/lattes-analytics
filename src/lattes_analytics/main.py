@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from lattes_analytics import __version__
 from lattes_analytics.config import Settings
+from lattes_analytics.web.analytics_routes import router as analytics_router
 from lattes_analytics.web.routes import router
 
 STATIC_DIR = Path(__file__).parent / "web" / "static"
@@ -38,6 +39,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings or Settings.from_env()
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(router)
+    app.include_router(analytics_router)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]

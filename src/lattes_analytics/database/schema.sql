@@ -1,4 +1,4 @@
--- Lattes Analytics — esquema SQLite (versão 1, INC-01).
+-- Lattes Analytics — esquema SQLite (versão 2, INC-02).
 -- IDs Lattes e matrículas são TEXT. Desconhecido = NULL. Origem preservada em cada ocorrência.
 
 CREATE TABLE researchers (
@@ -257,25 +257,38 @@ CREATE INDEX idx_event_participations_event ON event_participations(event_id);
 CREATE INDEX idx_event_participations_researcher ON event_participations(researcher_id);
 CREATE INDEX idx_event_participations_category ON event_participations(category);
 
+-- INC-02: uma linha por filho direto de ORIENTACOES-EM-ANDAMENTO / ORIENTACOES-CONCLUIDAS
+-- (ocorrência curricular bruta). Identidade do orientando e associação ao vínculo são
+-- calculadas na camada analítica (dependem da data de referência e da configuração
+-- institucional, que não exigem reimportação).
 CREATE TABLE supervisions (
     id INTEGER PRIMARY KEY,
-    advisor_id INTEGER NOT NULL REFERENCES researchers(id),
-    supervisee_id INTEGER REFERENCES researchers(id),
+    advisor_id INTEGER NOT NULL REFERENCES researchers(id),  -- titular do currículo
+    supervisee_id INTEGER REFERENCES researchers(id),  -- INC-01: ID válido conhecido (bruto)
     curriculum_id INTEGER NOT NULL REFERENCES curricula(id),
-    category TEXT NOT NULL,
+    container TEXT NOT NULL CHECK (container IN ('ORIENTACOES-EM-ANDAMENTO', 'ORIENTACOES-CONCLUIDAS')),
+    category TEXT NOT NULL,          -- tag original
+    level TEXT NOT NULL,             -- categoria derivada da tag (DESCONHECIDA se não mapeada)
+    detail_category TEXT,            -- categoria reconhecida em NATUREZA/TIPO (quando houver)
+    category_group TEXT NOT NULL,    -- categoria analítica efetiva
+    modality TEXT,                   -- ACADEMICO | PROFISSIONAL quando explícito em TIPO
+    situation TEXT NOT NULL CHECK (situation IN ('CONCLUIDA', 'EM_ANDAMENTO')),
+    nature TEXT,
+    supervision_type TEXT,
+    title TEXT,
+    year INTEGER,
     supervisee_name TEXT,
     supervisee_lattes_id_declared TEXT,
     supervisee_association_method TEXT,
     institution_id INTEGER REFERENCES institutions(id),
+    institution_name TEXT,
+    institution_code TEXT,
     course_name TEXT,
     course_code TEXT,
-    level TEXT NOT NULL,
-    supervision_type TEXT,
-    nature TEXT,
-    advisor_role TEXT,
-    title TEXT,
-    year INTEGER,
-    situation TEXT NOT NULL CHECK (situation IN ('CONCLUIDA', 'EM_ANDAMENTO')),
+    advisor_role TEXT,               -- valor original de TIPO-DE-ORIENTACAO
+    role TEXT NOT NULL CHECK (role IN ('ORIENTADOR', 'COORIENTADOR', 'DESCONHECIDO')),
+    other_category_raw TEXT,         -- TIPO-DE-ORIENTACAO-CONCLUIDA (não equivale a papel)
+    field_conflicts TEXT,            -- JSON: campos com aliases conflitantes
     scholarship INTEGER CHECK (scholarship IN (0, 1)),
     agency TEXT,
     xml_ref TEXT NOT NULL,
@@ -284,6 +297,28 @@ CREATE TABLE supervisions (
 CREATE INDEX idx_supervisions_advisor ON supervisions(advisor_id);
 CREATE INDEX idx_supervisions_supervisee ON supervisions(supervisee_id);
 CREATE INDEX idx_supervisions_level_year ON supervisions(level, year);
+CREATE INDEX idx_supervisions_group ON supervisions(category_group, situation);
+
+-- INC-02: datas de atualização do CSV (evidência secundária); uma linha por linha CSV.
+CREATE TABLE registry_update_dates (
+    id INTEGER PRIMARY KEY,
+    researcher_id INTEGER NOT NULL REFERENCES researchers(id),
+    value_raw TEXT,
+    value_date TEXT,                 -- ISO YYYY-MM-DD quando válida
+    source_ref TEXT NOT NULL
+);
+CREATE INDEX idx_registry_update_dates_researcher ON registry_update_dates(researcher_id);
+
+-- INC-02: U+FFFD nos CSVs, contado separadamente (cabeçalho x dados).
+CREATE TABLE csv_quality (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL UNIQUE,
+    file_name TEXT NOT NULL,
+    data_rows INTEGER NOT NULL,
+    header_replacement_chars INTEGER NOT NULL,
+    rows_with_replacement INTEGER NOT NULL,
+    data_replacement_chars INTEGER NOT NULL
+);
 
 CREATE TABLE import_runs (
     id INTEGER PRIMARY KEY,

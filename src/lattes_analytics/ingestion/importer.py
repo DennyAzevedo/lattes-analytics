@@ -382,6 +382,8 @@ def _build(
             loader.add_issue(issue)
         loader.load_faculty(faculty)
         loader.load_students(students)
+        loader.load_csv_quality(faculty)
+        loader.load_csv_quality(students)
         hook("registry_loaded")
 
         for s in scans:
@@ -434,6 +436,29 @@ def _build(
                         "warning",
                         f"{cv.replacement_char_count} ocorrência(s) de U+FFFD; "
                         "mantidas sem correção.",
+                    )
+                )
+            for sup in cv.supervisions:
+                if sup["field_conflicts"]:
+                    loader.add_issue(
+                        Issue(
+                            "xml",
+                            f"{s.path.name}:{sup['xml_ref']}",
+                            "supervision_field_conflict",
+                            "warning",
+                            "Orientação com aliases conflitantes em: "
+                            f"{', '.join(sup['field_conflicts'])}; nenhum valor selecionado.",
+                        )
+                    )
+            if cv.ignored_supervision_children:
+                loader.add_issue(
+                    Issue(
+                        "xml",
+                        s.path.name,
+                        "xml_unprocessed_elements",
+                        "info",
+                        f"{cv.ignored_supervision_children} elemento(s) nos agrupadores de "
+                        "orientação não são orientações; não contados.",
                     )
                 )
             parsed = {

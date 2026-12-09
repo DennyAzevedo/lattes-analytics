@@ -7,6 +7,7 @@ não são lidos. Valores ausentes ficam None; nada é inferido.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -117,24 +118,68 @@ EDUCATION_LEVELS = (
     "POS-DOUTORADO",
 )
 
-# --- Orientações -----------------------------------------------------------------------------
+# --- Orientações (INC-02, BF-04 §5.1) ---------------------------------------------------------
 
-SUPERVISION_TAGS: dict[str, tuple[str, str]] = {
-    # tag -> (nível, situação)
-    "ORIENTACOES-CONCLUIDAS-PARA-MESTRADO": ("MESTRADO", "CONCLUIDA"),
-    "ORIENTACOES-CONCLUIDAS-PARA-DOUTORADO": ("DOUTORADO", "CONCLUIDA"),
-    "ORIENTACOES-CONCLUIDAS-PARA-POS-DOUTORADO": ("POS-DOUTORADO", "CONCLUIDA"),
-    "OUTRAS-ORIENTACOES-CONCLUIDAS": ("OUTRA", "CONCLUIDA"),
-    "ORIENTACAO-EM-ANDAMENTO-DE-MESTRADO": ("MESTRADO", "EM_ANDAMENTO"),
-    "ORIENTACAO-EM-ANDAMENTO-DE-DOUTORADO": ("DOUTORADO", "EM_ANDAMENTO"),
-    "ORIENTACAO-EM-ANDAMENTO-DE-POS-DOUTORADO": ("POS-DOUTORADO", "EM_ANDAMENTO"),
-    "ORIENTACAO-EM-ANDAMENTO-DE-GRADUACAO": ("GRADUACAO", "EM_ANDAMENTO"),
-    "ORIENTACAO-EM-ANDAMENTO-DE-INICIACAO-CIENTIFICA": ("INICIACAO-CIENTIFICA", "EM_ANDAMENTO"),
-    "ORIENTACAO-EM-ANDAMENTO-DE-APERFEICOAMENTO-ESPECIALIZACAO": (
-        "APERFEICOAMENTO-ESPECIALIZACAO",
-        "EM_ANDAMENTO",
+# Agrupadores: caminho exato a partir de CURRICULO-VITAE -> situação determinada pelo agrupador.
+SUPERVISION_CONTAINERS: tuple[tuple[str, str, str], ...] = (
+    ("DADOS-COMPLEMENTARES", "ORIENTACOES-EM-ANDAMENTO", "EM_ANDAMENTO"),
+    ("OUTRA-PRODUCAO", "ORIENTACOES-CONCLUIDAS", "CONCLUIDA"),
+)
+SUPERVISION_PREFIXES = ("ORIENTACAO-EM-ANDAMENTO-DE-", "ORIENTACOES-CONCLUIDAS-PARA-")
+SUPERVISION_OTHER_TAGS = ("OUTRAS-ORIENTACOES-EM-ANDAMENTO", "OUTRAS-ORIENTACOES-CONCLUIDAS")
+SUPERVISION_SUFFIXES = {
+    "MESTRADO": "MESTRADO",
+    "DOUTORADO": "DOUTORADO",
+    "POS-DOUTORADO": "POS-DOUTORADO",
+    "GRADUACAO": "GRADUACAO",
+    "INICIACAO-CIENTIFICA": "INICIACAO-CIENTIFICA",
+    "APERFEICOAMENTO-ESPECIALIZACAO": "APERFEICOAMENTO-ESPECIALIZACAO",
+}
+SUPERVISION_GROUPS = (*dict.fromkeys(SUPERVISION_SUFFIXES.values()), "OUTRA", "DESCONHECIDA")
+# NATUREZA/TIPO reconhecidos (texto normalizado) -> categoria de detalhamento.
+_NATURE_DETAIL = {
+    "trabalho de conclusao de curso graduacao": "GRADUACAO",
+    "iniciacao cientifica": "INICIACAO-CIENTIFICA",
+    "monografia de conclusao de curso aperfeicoamento e especializacao": (
+        "APERFEICOAMENTO-ESPECIALIZACAO"
     ),
-    "OUTRAS-ORIENTACOES-EM-ANDAMENTO": ("OUTRA", "EM_ANDAMENTO"),
+    "dissertacao de mestrado": "MESTRADO",
+    "tese de doutorado": "DOUTORADO",
+    "supervisao de pos doutorado": "POS-DOUTORADO",
+    "orientacao de outra natureza": "OUTRA",
+}
+_MODALITY = {
+    "academico": "ACADEMICO",
+    "profissionalizante": "PROFISSIONAL",
+    "profissional": "PROFISSIONAL",
+}
+_ROLE = {
+    "orientador principal": "ORIENTADOR",
+    "orientador": "ORIENTADOR",
+    "orientadora": "ORIENTADOR",
+    "orientador a": "ORIENTADOR",
+    "co orientador": "COORIENTADOR",
+    "coorientador": "COORIENTADOR",
+    "co orientadora": "COORIENTADOR",
+    "coorientadora": "COORIENTADOR",
+    "co orientador a": "COORIENTADOR",
+}
+# Campo lógico -> aliases (atributos de DADOS-BASICOS* e DETALHAMENTO* filhos diretos).
+SUPERVISION_ALIASES: dict[str, tuple[str, ...]] = {
+    "supervisee_name": ("NOME-DO-ORIENTADO", "NOME-DO-ORIENTANDO"),
+    "supervisee_lattes_id_declared": ("NUMERO-ID-ORIENTADO", "NUMERO-ID-ORIENTANDO"),
+    "institution_name": ("NOME-INSTITUICAO", "NOME-DA-INSTITUICAO"),
+    "institution_code": ("CODIGO-INSTITUICAO",),
+    "course_name": ("NOME-CURSO", "NOME-DO-CURSO"),
+    "course_code": ("CODIGO-CURSO",),
+    "title": ("TITULO", "TITULO-DO-TRABALHO"),
+    "year": ("ANO",),
+    "nature": ("NATUREZA",),
+    "supervision_type": ("TIPO",),
+    "advisor_role": ("TIPO-DE-ORIENTACAO",),
+    "other_category_raw": ("TIPO-DE-ORIENTACAO-CONCLUIDA",),
+    "scholarship_raw": ("FLAG-BOLSA",),
+    "agency": ("NOME-DA-AGENCIA", "NOME-AGENCIA"),
 }
 
 # --- Participação/organização de eventos (categorias mantidas separadas, RN-11) ---------------
@@ -166,6 +211,7 @@ class ParsedCurriculum:
     supervisions: list[Record] = field(default_factory=list)
     event_participations: list[Record] = field(default_factory=list)
     replacement_char_count: int = 0
+    ignored_supervision_children: int = 0
     section_counts: dict[str, int] = field(default_factory=dict)
 
 
@@ -430,38 +476,92 @@ def _publications(root: ET.Element) -> list[Record]:
     return records
 
 
-def _supervisions(root: ET.Element) -> list[Record]:
+def supervision_level(tag: str) -> str:
+    """Categoria derivada da tag; prefixos e tags OUTRAS-* mapeados explicitamente."""
+    if tag in SUPERVISION_OTHER_TAGS:
+        return "OUTRA"
+    for prefix in SUPERVISION_PREFIXES:
+        if tag.startswith(prefix):
+            return SUPERVISION_SUFFIXES.get(tag[len(prefix) :], "DESCONHECIDA")
+    return "DESCONHECIDA"
+
+
+def is_supervision_tag(tag: str) -> bool:
+    """Filhos de agrupador que representam orientação (inclusive categoria desconhecida)."""
+    return tag.startswith(("ORIENTACAO-", "ORIENTACOES-", "OUTRAS-ORIENTACOES-"))
+
+
+def normalize_role(raw: str | None) -> str:
+    """Somente valores explícitos e inequívocos; o restante é DESCONHECIDO."""
+    return _ROLE.get(normalize_text(raw), "DESCONHECIDO")
+
+
+def _aliased(sources: list[dict[str, str]], names: tuple[str, ...]) -> tuple[str | None, bool]:
+    """Primeiro valor preenchido; conflito quando aliases preenchidos divergem normalizados."""
+    values = [v for attrs in sources for n in names if (v := clean(attrs.get(n))) is not None]
+    if not values:
+        return None, False
+    if len({normalize_text(v) or v for v in values}) > 1:
+        return None, True
+    return values[0], False
+
+
+def _supervision_record(elem: ET.Element, situation: str, ordinal: int) -> Record:
+    sources = [
+        dict(child.attrib)
+        for child in elem
+        if child.tag.startswith(("DADOS-BASICOS", "DETALHAMENTO"))
+    ]
+    fields: dict[str, Any] = {}
+    conflicts: list[str] = []
+    for name, aliases in SUPERVISION_ALIASES.items():
+        value, conflict = _aliased(sources, aliases)
+        fields[name] = value
+        if conflict:
+            conflicts.append(name)
+    level = supervision_level(elem.tag)
+    detail = _NATURE_DETAIL.get(normalize_text(fields["nature"])) or _NATURE_DETAIL.get(
+        normalize_text(fields["supervision_type"])
+    )
+    effective = detail if level in {"OUTRA", "DESCONHECIDA"} and detail else level
+    seq = clean(elem.attrib.get("SEQUENCIA-PRODUCAO"))
+    year = to_int(fields.pop("year"))
+    scholarship = to_flag(fields.pop("scholarship_raw"))
+    return {
+        **fields,
+        "category": elem.tag,
+        "level": level,
+        "detail_category": detail,
+        "category_group": effective,
+        "modality": _MODALITY.get(normalize_text(fields["supervision_type"])),
+        "situation": situation,
+        "year": year,
+        "role": normalize_role(fields["advisor_role"]),
+        "scholarship": scholarship,
+        "field_conflicts": conflicts,
+        "xml_ref": _ref(elem.tag, ordinal, seq),
+    }
+
+
+def _supervisions(root: ET.Element) -> tuple[list[Record], int]:
+    """Filhos diretos dos agrupadores; retorna (registros, filhos ignorados por não serem
+    orientação). Detalhes aninhados nunca são contados como registros."""
     records: list[Record] = []
-    for tag, (level, situation) in SUPERVISION_TAGS.items():
-        for ordinal, elem in enumerate(root.iter(tag), start=1):
-            basic = _children_attrs(elem, "DADOS-BASICOS")
-            detail = _children_attrs(elem, "DETALHAMENTO")
-            seq = clean(elem.attrib.get("SEQUENCIA-PRODUCAO"))
-            records.append(
-                {
-                    "category": tag,
-                    "level": level,
-                    "situation": situation,
-                    "nature": _first(basic, "NATUREZA"),
-                    "supervision_type": _first(basic, "TIPO"),
-                    "title": _first_prefixed(basic, "TITULO"),
-                    "year": to_int(_first(basic, "ANO")),
-                    "supervisee_name": _first(detail, "NOME-DO-ORIENTADO", "NOME-DO-ORIENTANDO"),
-                    "supervisee_lattes_id_declared": _first(
-                        detail, "NUMERO-ID-ORIENTADO", "NUMERO-ID-ORIENTANDO"
-                    ),
-                    "institution_name": _first(detail, "NOME-DA-INSTITUICAO", "NOME-INSTITUICAO"),
-                    "course_name": _first(detail, "NOME-DO-CURSO", "NOME-CURSO"),
-                    "course_code": _first(detail, "CODIGO-CURSO", "CODIGO-DO-CURSO"),
-                    "advisor_role": _first(
-                        detail, "TIPO-DE-ORIENTACAO", "TIPO-DE-ORIENTACAO-CONCLUIDA"
-                    ),
-                    "scholarship": to_flag(detail.get("FLAG-BOLSA")),
-                    "agency": _first(detail, "NOME-DA-AGENCIA", "NOME-AGENCIA"),
-                    "xml_ref": _ref(tag, ordinal, seq),
-                }
-            )
-    return records
+    ignored = 0
+    ordinals: dict[str, int] = defaultdict(int)
+    for section, container_tag, situation in SUPERVISION_CONTAINERS:
+        for section_elem in root.findall(section):
+            for container in section_elem.findall(container_tag):
+                for elem in container:
+                    if not is_supervision_tag(elem.tag):
+                        ignored += 1
+                        continue
+                    ordinals[elem.tag] += 1
+                    record = _supervision_record(elem, situation, ordinals[elem.tag])
+                    record["container"] = container_tag
+                    record["xml_ref"] = f"{container_tag}/{record['xml_ref']}"
+                    records.append(record)
+    return records, ignored
 
 
 def _event_participations(root: ET.Element) -> list[Record]:
@@ -540,6 +640,7 @@ def extract_curriculum(root: ET.Element) -> ParsedCurriculum:
         clean(general.get("NOME-EM-CITACOES-BIBLIOGRAFICAS")) if general is not None else None
     )
     professional, projects = _professional_and_projects(root)
+    supervisions, ignored = _supervisions(root)
     return ParsedCurriculum(
         lattes_id=lattes_id,
         updated_at=updated_at,
@@ -549,7 +650,8 @@ def extract_curriculum(root: ET.Element) -> ParsedCurriculum:
         professional=professional,
         publications=_publications(root),
         projects=projects,
-        supervisions=_supervisions(root),
+        supervisions=supervisions,
+        ignored_supervision_children=ignored,
         event_participations=_event_participations(root),
         replacement_char_count=_count_replacement_chars(root),
         section_counts=_section_counts(root, SECTION_TAGS),

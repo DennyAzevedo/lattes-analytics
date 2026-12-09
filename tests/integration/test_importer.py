@@ -16,6 +16,7 @@ from fixtures.synthetic import (
     expected_counts,
 )
 from lattes_analytics.config import Settings
+from lattes_analytics.database.connection import SCHEMA_VERSION
 from lattes_analytics.ingestion.importer import import_lock, read_last_attempt, run_import
 
 
@@ -321,7 +322,7 @@ def test_database_integrity_and_foreign_keys(dataset):
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         conn.execute("PRAGMA foreign_keys = ON")
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     finally:

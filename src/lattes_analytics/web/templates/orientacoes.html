@@ -1,0 +1,58 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import card, bars, supervision_table, relation_table, person_link %}
+{% block page %}
+{% set o = view.occurrences %}{% set pr = view.pairs %}{% set rel = view.relations %}{% set mu = view.multiple_advisors %}
+<div class="alert alert-info small">Registros curriculares abrangem toda a carreira do titular e não equivalem a orientações no programa.
+  Ocorrência = registro individual no XML (bruto, sem deduplicação). Relação lógica = docente × vínculo. Par = docente × pessoa.
+  Filtros de categoria/situação/perfil/orientador recortam ocorrências; filtros de vínculo e orientador recortam relações e pares institucionais.</div>
+
+<section class="mb-4" aria-labelledby="t-occ">
+  <h2 id="t-occ" class="h5">Ocorrências curriculares</h2>
+  <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
+    {{ card("Ocorrências no recorte", o.total) }}
+    {{ card("Em currículos de docentes", o.faculty) }}
+    {{ card("Em currículos de discentes", o.students, "não promovidas a orientação institucional") }}
+  </div>
+  <div class="table-responsive"><table class="table table-sm small">
+    <caption>Ocorrências por perfil do titular, categoria e situação (pessoa com dois papéis aparece nos dois perfis).</caption>
+    <thead><tr><th scope="col">Perfil</th><th scope="col">Categoria</th><th scope="col" class="text-end">Concluídas</th><th scope="col" class="text-end">Em andamento</th><th scope="col" class="text-end">Total</th></tr></thead>
+    <tbody>{% for r in o.matrix %}<tr><td>{{ label(r.profile) }}</td><td>{{ label(r.category) }}</td><td class="text-end">{{ r.CONCLUIDA }}</td><td class="text-end">{{ r.EM_ANDAMENTO }}</td><td class="text-end">{{ r.total }}</td></tr>{% else %}<tr><td colspan="5" class="text-body-secondary">Nenhuma ocorrência no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="row">
+    <div class="col-lg-6">{{ bars("Identidade do orientando (ocorrências em currículos de docentes).", view.identity, value_label="Ocorrências") }}</div>
+    <div class="col-lg-6">{{ bars("Associação ao vínculo (ocorrências identificadas por ID).", view.links, value_label="Ocorrências") }}</div>
+  </div>
+</section>
+
+<section class="mb-4" aria-labelledby="t-rel">
+  <h2 id="t-rel" class="h5">Relações e pares</h2>
+  <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
+    {{ card("Relações associadas a vínculo", rel.total, "docente × vínculo distintos") }}
+    {{ card("Vínculos com múltiplas relações", rel.enrollments_with_multiple, "não implica coorientação") }}
+    {{ card("Coorientações declaradas", rel.coadvising_declared, "papel explícito em XML") }}
+    {{ card("Relações com papéis conflitantes", rel.role_conflicts) }}
+    {{ card("Pares institucionais (CSV)", pr.institutional, "docente × pessoa") }}
+    {{ card("Pares curriculares por ID", pr.by_id) }}
+    {{ card("Pares candidatos nominais", pr.candidates, "não confirmados") }}
+    {{ card("Pares por ID ∪ candidatos", pr.union, "sem duplicar pares") }}
+  </div>
+  {{ bars("Relações por origem.", rel.by_origin, value_label="Relações") }}
+  <p class="small">Estudantes com múltiplos docentes — institucional (CSV): <strong>{{ mu.institutional }}</strong>; curricular por ID: <strong>{{ mu.by_id }}</strong>; incluindo candidatos nominais: <strong>{{ mu.with_candidates }}</strong>. Estudantes com relação associada a vínculo: {{ rel.students }}.</p>
+  {{ relation_table("Relações associadas a vínculo (confirmadas) e suas evidências.", rel.rows) }}
+</section>
+
+<section class="mb-4" aria-labelledby="t-doc">
+  <h2 id="t-doc" class="h5">Por docente</h2>
+  <div class="table-responsive"><table class="table table-sm small">
+    <caption>Orientandos institucionais (pessoas e vínculos no recorte), relações e ocorrências curriculares no recorte.</caption>
+    <thead><tr><th scope="col">Docente</th><th scope="col" class="text-end">Orientandos (pessoas)</th><th scope="col" class="text-end">Vínculos</th><th scope="col" class="text-end">Relações</th><th scope="col" class="text-end">Ocorrências</th></tr></thead>
+    <tbody>{% for r in view.per_faculty %}<tr><td>{{ person_link(r.person, 'docente') }}</td><td class="text-end">{{ r.advisee_persons }}</td><td class="text-end">{{ r.advisee_enrollments }}</td><td class="text-end">{{ r.relations }}</td><td class="text-end">{{ r.occurrences }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+
+<section class="mb-4" aria-labelledby="t-cand">
+  <h2 id="t-cand" class="h5">Ocorrências não confirmadas ao vínculo ({{ view.not_confirmed_total }})</h2>
+  {% if view.not_confirmed_total > view.evidence_limit %}<p class="small">Exibindo as primeiras {{ view.evidence_limit }}.</p>{% endif %}
+  {{ supervision_table("Candidatos, ambiguidades, conflitos, externos por ID e não associados (currículos de docentes). Nome de terceiros fora da população não é exibido.", view.not_confirmed, show_owner=True) }}
+</section>
+{% endblock %}

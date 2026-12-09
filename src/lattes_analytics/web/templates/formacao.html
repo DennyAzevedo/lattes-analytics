@@ -1,0 +1,22 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import card, bars %}
+{% block page %}
+<div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
+  {{ card("Registros de formação", view.total, "ocorrências") }}
+  {{ card("Pessoas distintas", view.persons, "com ao menos um registro") }}
+</div>
+<div class="table-responsive"><table class="table table-sm small">
+  <caption>Formação por categoria e situação (ocorrências). Pessoas distintas por categoria não são aditivas.</caption>
+  <thead><tr><th scope="col">Categoria</th><th scope="col" class="text-end">Ocorrências</th><th scope="col" class="text-end">Pessoas</th>
+    {% for s in options.education_statuses %}<th scope="col" class="text-end">{{ label(s) }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in view.matrix %}<tr><td>{{ label(r.category) }}{% if r.originals %} <span class="text-body-secondary">({{ r.originals | join(", ") }})</span>{% endif %}</td><td class="text-end">{{ r.occurrences }}</td><td class="text-end">{{ r.persons }}</td>
+    {% for s in options.education_statuses %}<td class="text-end">{{ r[s] }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+<div class="row">
+  <div class="col-lg-6">{{ bars("Instituições (nome original; até " ~ view.top_limit ~ ").", view.by_institution, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
+  <div class="col-lg-6">{{ bars("Cursos (nome original; até " ~ view.top_limit ~ ").", view.by_course, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
+  <div class="col-lg-6">{{ bars("Por ANO DE INÍCIO.", view.by_start_year, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
+  <div class="col-lg-6">{{ bars("Por ANO DE CONCLUSÃO.", view.by_end_year, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
+</div>
+<p class="small text-body-secondary">Desconhecido = campo ausente no XML; registros com campos ausentes não são excluídos. Situação não é inferida pelo ano.</p>
+{% endblock %}

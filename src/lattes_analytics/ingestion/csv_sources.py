@@ -16,7 +16,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lattes_analytics.ingestion.issues import Issue
-from lattes_analytics.ingestion.text import clean, has_replacement_char, normalize_text
+from lattes_analytics.ingestion.text import (
+    REPLACEMENT_CHAR,
+    clean,
+    has_replacement_char,
+    normalize_text,
+)
 
 DELIMITER = ";"
 
@@ -58,6 +63,10 @@ class CsvTable:
     rows: list[CsvRow] = field(default_factory=list)
     issues: list[Issue] = field(default_factory=list)
     blank_rows: int = 0
+    # U+FFFD contado separadamente (INC-02): cabeçalho x campos de dados mapeados.
+    header_replacement_chars: int = 0
+    rows_with_replacement: int = 0
+    data_replacement_chars: int = 0
 
 
 def _f(name: str, required: bool, aliases: set[str], must=(), forbid=()) -> FieldSpec:
@@ -140,6 +149,7 @@ ORIENTADORES_SPEC = CsvSpec(
                 "codigo do orientador",
                 "codigo orientador",
                 "cod orientador",
+                "cod do orientador",
                 "id orientador",
                 "codigo docente",
                 "cod docente",
@@ -401,7 +411,18 @@ def read_csv(path: Path, spec: CsvSpec, override: dict[str, str] | None = None) 
         size=len(raw),
         header=header,
         columns={name: header[idx] for name, idx in columns.items()},
+        header_replacement_chars=sum(h.count(REPLACEMENT_CHAR) for h in header),
     )
+    if table.header_replacement_chars:
+        table.issues.append(
+            Issue(
+                f"csv:{spec.key}",
+                path.name,
+                "replacement_character_header",
+                "warning",
+                f"Cabeçalho contém {table.header_replacement_chars} U+FFFD; mantido sem correção.",
+            )
+        )
     for f in spec.fields:
         if f.name not in columns:
             table.issues.append(
@@ -431,9 +452,11 @@ def read_csv(path: Path, spec: CsvSpec, override: dict[str, str] | None = None) 
                     )
                 )
             values: dict[str, str | None] = {}
+            row_chars = 0
             for name, idx in columns.items():
                 cell = record[idx] if idx < len(record) else None
                 if has_replacement_char(cell):
+                    row_chars += cell.count(REPLACEMENT_CHAR)  # type: ignore[union-attr]
                     table.issues.append(
                         Issue(
                             f"csv:{spec.key}",
@@ -445,6 +468,9 @@ def read_csv(path: Path, spec: CsvSpec, override: dict[str, str] | None = None) 
                         )
                     )
                 values[name] = clean(cell)
+            if row_chars:
+                table.rows_with_replacement += 1
+                table.data_replacement_chars += row_chars
             table.rows.append(CsvRow(line, values))
     except csv.Error as exc:
         raise CsvSourceError(

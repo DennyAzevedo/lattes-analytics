@@ -1,0 +1,18 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import educations_table, supervision_table, relation_table, person_link %}
+{% block heading %}{% if profile %}{{ profile.person.name or "(sem nome)" }} <span class="small text-body-secondary">docente</span>{% else %}Perfil não encontrado{% endif %}{% endblock %}
+{% block page %}
+{% if not profile %}<div class="alert alert-secondary">Docente não encontrado. <a href="/docentes">Voltar à lista</a>.</div>{% else %}
+{% include "_person_header.html" %}
+<h2 class="h5">Formação acadêmica</h2>
+{{ educations_table(profile.educations) }}
+<h2 class="h5">Orientandos institucionais (CSV)</h2>
+<p class="small">{{ profile.institutional_persons }} pessoa(s) distinta(s) em {{ profile.institutional | length }} vínculo(s).</p>
+<ul class="small">{% for r in profile.institutional %}<li>{{ person_link(r.student, 'discente') }} — {{ label(r.enrollment.level, "level") }}, {{ r.enrollment.course_name or "curso ?" }}, ingresso {{ r.enrollment.entry_year or "?" }} — {{ label(r.enrollment.situation) }}</li>{% else %}<li class="text-body-secondary">Nenhum.</li>{% endfor %}</ul>
+{{ relation_table("Relações lógicas docente–vínculo (cada par docente/vínculo conta uma vez).", profile.relations) }}
+<h2 class="h5">Ocorrências de orientação no currículo (toda a carreira)</h2>
+<p class="small">{{ profile.occurrences_total }} ocorrência(s). {% for r in profile.occurrence_matrix %}{{ label(r.category) }}/{{ label(r.situation) }}: {{ r.count }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+{{ supervision_table("Ocorrências associadas a vínculo institucional (confirmadas).", profile.confirmed) }}
+{{ supervision_table("Demais ocorrências: candidatas, ambíguas, externas e não associadas (seção separada; não entram em totais confirmados).", profile.others) }}
+{% endif %}
+{% endblock %}

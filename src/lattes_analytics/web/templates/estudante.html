@@ -1,0 +1,27 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import educations_table, supervision_table, relation_table %}
+{% block heading %}{% if profile %}{{ profile.person.name or "(sem nome)" }} <span class="small text-body-secondary">discente</span>{% else %}Perfil não encontrado{% endif %}{% endblock %}
+{% block page %}
+{% if not profile %}<div class="alert alert-secondary">Estudante não encontrado. <a href="/estudantes">Voltar à lista</a>.</div>{% else %}
+{% include "_person_header.html" %}
+<h2 class="h5">Vínculos acadêmicos ({{ profile.enrollments | length }})</h2>
+{% for item in profile.enrollments %}{% set e = item.enrollment %}
+<div class="card mb-3"><div class="card-body">
+  <h3 class="h6">{{ label(e.level, "level") }} — {{ e.course_name or "curso não informado" }}</h3>
+  <dl class="row small mb-2">
+    <dt class="col-sm-3">Nível original</dt><dd class="col-sm-9">{{ e.level_raw or "não informado" }}</dd>
+    <dt class="col-sm-3">Ingresso</dt><dd class="col-sm-9">{{ e.entry_year or "ausente/inválido" }}{% if e.entry_raw and not e.entry_year %} (valor original: {{ e.entry_raw }}){% endif %}</dd>
+    <dt class="col-sm-3">Origem</dt><dd class="col-sm-9">{{ e.source_ref }}</dd>
+    <dt class="col-sm-3">Situação curricular</dt><dd class="col-sm-9">{{ label(e.situation) }} — {{ e.situation_reason }}{% if e.matched_education %} (formação: {{ label(e.matched_education.category) }}, {{ e.matched_education.course_name }}, {{ e.matched_education.start_year }}–{{ e.matched_education.end_year or "" }}){% endif %}</dd>
+    <dt class="col-sm-3">Orientador CSV</dt><dd class="col-sm-9">{% if e.advisor_id %}associado{% elif e.advisor_name_original %}não associado ({{ e.advisor_status }}){% else %}não informado{% endif %}</dd>
+  </dl>
+  {{ relation_table("Orientador(es) deste vínculo.", item.relations) }}
+</div></div>
+{% endfor %}
+<h2 class="h5">Formação acadêmica</h2>
+{{ educations_table(profile.educations) }}
+<h2 class="h5">Relações curriculares não confirmadas ao vínculo</h2>
+{{ supervision_table("Ocorrências em currículos de terceiros que identificam ou mencionam esta pessoa, sem associação definitiva a um vínculo.", profile.related, show_owner=True) }}
+<p class="small">Ocorrências de orientação declaradas no próprio currículo (como titular): {{ profile.own_occurrences }} — não promovidas a orientação institucional.</p>
+{% endif %}
+{% endblock %}

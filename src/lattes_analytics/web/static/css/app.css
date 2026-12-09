@@ -1,3 +1,6 @@
 caption { caption-side: top; font-weight: 600; color: var(--bs-body-color); }
 .card .fs-4 { font-variant-numeric: tabular-nums; }
 td.text-end { font-variant-numeric: tabular-nums; }
+svg.bar rect { fill: var(--bs-primary); }
+.w-40 { width: 40%; }
+.chart-table td:last-child { min-width: 6rem; }

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from lattes_analytics.ingestion.csv_sources import CsvTable
@@ -18,17 +20,39 @@ _YEAR = re.compile(r"(?<!\d)(19\d{2}|20\d{2})(?!\d)")
 
 
 def normalize_level(raw: str | None) -> str | None:
-    """Nível do vínculo discente. Valores não reconhecidos ficam 'OUTRO' (raw preservado)."""
+    """Nível do vínculo discente (valor original preservado em level_raw).
+
+    MESTRADO e DOUTORADO sem modalidade explícita permanecem sem modalidade; não se infere
+    modalidade. Valores não reconhecidos ficam 'OUTRO'.
+    """
     value = normalize_text(raw)
     if not value:
         return None
     if "pos" in value.split() and "doutor" in value:
         return "POS_DOUTORADO"
     if value in {"d", "dr", "dout"} or "doutor" in value:
-        return "DOUTORADO"
+        return "DOUTORADO_PROFISSIONAL" if "profission" in value else "DOUTORADO"
     if value in {"m", "me", "mest"} or "mestr" in value:
-        return "MESTRADO_PROFISSIONAL" if "profission" in value else "MESTRADO"
+        if "profission" in value:
+            return "MESTRADO_PROFISSIONAL"
+        return "MESTRADO_ACADEMICO" if "academ" in value else "MESTRADO"
     return "OUTRO"
+
+
+_DATE_FORMATS = ("%d/%m/%Y", "%Y-%m-%d", "%d%m%Y", "%d-%m-%Y", "%d.%m.%Y")
+
+
+def parse_registry_date(raw: str | None) -> str | None:
+    """Data cadastral do CSV -> ISO YYYY-MM-DD; formatos explícitos, hora ignorada."""
+    if not raw:
+        return None
+    token = raw.strip().split()[0] if raw.strip() else ""
+    for fmt in _DATE_FORMATS:
+        try:
+            return datetime.strptime(token, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return None
 
 
 def extract_year(raw: str | None) -> int | None:
@@ -169,6 +193,18 @@ class Loader:
                     rid,
                 ),
             )
+            if "registry_updated_at" in table.columns:
+                raw_date = v.get("registry_updated_at")
+                _insert(
+                    self.conn,
+                    "registry_update_dates",
+                    {
+                        "researcher_id": rid,
+                        "value_raw": raw_date,
+                        "value_date": parse_registry_date(raw_date),
+                        "source_ref": f"{table.file_name}:{row.line}",
+                    },
+                )
             name_key = normalize_person_name(v.get("name"))
             if name_key and rid not in self.registry.faculty_by_name[name_key]:
                 self.registry.faculty_by_name[name_key].append(rid)
@@ -217,10 +253,44 @@ class Loader:
         )
         return None, method, status
 
+    def load_csv_quality(self, table: CsvTable) -> None:
+        _insert(
+            self.conn,
+            "csv_quality",
+            {
+                "source": table.key,
+                "file_name": table.file_name,
+                "data_rows": len(table.rows),
+                "header_replacement_chars": table.header_replacement_chars,
+                "rows_with_replacement": table.rows_with_replacement,
+                "data_replacement_chars": table.data_replacement_chars,
+            },
+        )
+
     def load_students(self, table: CsvTable) -> None:
+        seen: dict[tuple[Any, ...], int] = {}
         for row in table.rows:
             v = row.values
             rid = self._researcher(table, row.line, v, "student")
+            signature = (
+                rid,
+                *(normalize_text(v.get(k)) for k in ("enrollment", "level", "course")),
+                *(normalize_text(v.get(k)) for k in ("course_code", "entry")),
+            )
+            if signature in seen:
+                self.add_issue(
+                    Issue(
+                        f"csv:{table.key}",
+                        f"{table.file_name}:{row.line}",
+                        "indistinguishable_enrollment",
+                        "warning",
+                        f"Vínculo indistinguível do registro da linha {seen[signature]} "
+                        "(mesma pessoa, matrícula, nível, curso e ingresso); ocorrências "
+                        "preservadas.",
+                    )
+                )
+            else:
+                seen[signature] = row.line
             advisor_id, method, status = self._resolve_advisor(table, row.line, v)
             level = normalize_level(v.get("level"))
             if level == "OUTRO":
@@ -426,8 +496,9 @@ class Loader:
                     },
                 )
         for s in cv.supervisions:
+            # Associação bruta por ID (INC-01); a identidade analítica (RN-ORI) é calculada
+            # na camada de indicadores.
             supervisee_id, method, _ = self.associate(s["supervisee_lattes_id_declared"])
-            row = {k: v for k, v in s.items() if k != "institution_name"}
             _insert(
                 self.conn,
                 "supervisions",
@@ -437,7 +508,10 @@ class Loader:
                     "supervisee_id": supervisee_id,
                     "supervisee_association_method": method,
                     "institution_id": self.institution(s["institution_name"]),
-                    **row,
+                    **s,
+                    "field_conflicts": json.dumps(s["field_conflicts"])
+                    if s["field_conflicts"]
+                    else None,
                 },
             )
         for ep in cv.event_participations:

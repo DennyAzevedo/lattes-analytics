@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Validação reprodutível do INC-01 em Docker usando SOMENTE dados sintéticos.
+# Validação reprodutível (INC-01 + INC-02) em Docker usando SOMENTE dados sintéticos.
 # Não lê data/ real: usa um diretório temporário via LATTES_DATA_ROOT e outra porta/projeto.
 # Uso: scripts/smoke-synthetic.sh [diretório-de-saída-da-evidência]
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${1:-$ROOT/evidence/INC-01}"
+OUT="${1:-$ROOT/evidence/INC-02}"
 WORK="$(mktemp -d)"
 PROJECT="lattes-claude-smoke"
 PORT="${SMOKE_PORT:-18081}"
@@ -29,16 +29,17 @@ echo "# smoke-synthetic $(date -u +%FT%TZ) workdir=tmp port=$PORT" | tee -a "$LO
 
 # 1. Testes (Ruff + pytest) no estágio de testes Python 3.13.
 start=$(date +%s)
-docker build --network host --target test -t lattes-claude-test:inc01 "$ROOT" >"$WORK/build-test.log" 2>&1
+docker build --network host --target test -t lattes-claude-test:inc02 "$ROOT" >"$WORK/build-test.log" 2>&1
 record BUILD-TEST "docker build --target test" $?
-docker run --rm lattes-claude-test:inc01 >"$OUT/tests-docker.log" 2>&1
+docker run --rm lattes-claude-test:inc02 >"$OUT/tests-docker.log" 2>&1
 record TESTS "ruff check + ruff format --check + pytest (container)" $?
 
 # 2. Dados sintéticos.
 mkdir -p "$WORK/data"
-docker run --rm --user "$LATTES_UID:$LATTES_GID" -v "$WORK/data:/out" lattes-claude-test:inc01 \
-  python tests/fixtures/synthetic.py /out >/dev/null 2>&1
-record DATASET "gerar conjunto sintético" $?
+# Fixture mínima integrada do INC-02 (inclui instituicao.json fictício).
+docker run --rm --user "$LATTES_UID:$LATTES_GID" -e PYTHONPATH=tests -v "$WORK/data:/out" \
+  lattes-claude-test:inc02 python tests/fixtures/inc02.py /out >/dev/null 2>&1
+record DATASET "gerar conjunto sintético (fixture normativa INC-02)" $?
 
 # 3. Build e start do runtime via Compose (AC-01, AC-02).
 b0=$(date +%s)
@@ -79,6 +80,20 @@ curl -fsS "$BASE/api/importacao/status" | grep -q '"last_attempt":{[^}]*"status"
 record WEB-IMPORT2 "importação web concluída com sucesso" $?
 curl -fsS "$BASE/" | grep -q "Contagens brutas por categoria"
 record UI-COUNTS "página exibe cobertura e contagens brutas" $?
+for page in /painel /docentes /estudantes /orientacoes /formacao /qualidade; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$page")
+  [ "$code" = "200" ]; record INC02-PAGE "GET $page (HTTP $code)" $?
+done
+curl -fsS "$BASE/painel" | grep -q "80,00%"
+record INC02-COV "painel: cobertura curricular geral 80,00% (fixture normativa)" $?
+curl -fsS "$BASE/painel" | grep -q "66,67%"
+record INC02-ORI "painel: cobertura de orientação institucional 66,67% (2/3)" $?
+curl -fsS "$BASE/painel?referencia=2030-01-01" | grep -q "Data de referência: <strong>2030-01-01</strong>"
+record INC02-REF "data de referência por parâmetro, sem reimportação" $?
+code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/painel?ano=2027%27%20OR%201=1&orientador=abc")
+[ "$code" = "200" ]; record INC02-BADF "filtro malformado tratado (HTTP $code)" $?
+code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/estudantes/abc")
+[ "$code" = "404" ]; record INC02-404 "perfil inexistente (HTTP $code)" $?
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: http://evil.example" "$BASE/importacao")
 [ "$code" = "403" ]; record SEC-CSRF "POST com origem externa rejeitado (HTTP $code)" $?
 
@@ -131,6 +146,18 @@ docker run --rm --network none --user "$LATTES_UID:$LATTES_GID" --read-only --tm
   -v "$WORK/data/input:/data/input:ro" -v "$WORK/data/storage:/data/storage" \
   -v "$WORK/data/logs:/data/logs" lattes-claude-app:0.1.0 lattes-analytics import >/dev/null 2>&1
 record AC-19a "importação funciona sem rede (--network none)" $?
+
+# 8b. Páginas do INC-02 sem rede (AC02-26): app isolado com --network none.
+cid_off=$(docker run -d --network none --user "$LATTES_UID:$LATTES_GID" --read-only --tmpfs /tmp \
+  -v "$WORK/data/input:/data/input:ro" -v "$WORK/data/storage:/data/storage" \
+  -v "$WORK/data/logs:/data/logs" lattes-claude-app:0.1.0)
+ok=1
+for _ in $(seq 1 60); do
+  if docker exec "$cid_off" python -c "import urllib.request as u; [u.urlopen('http://127.0.0.1:8000'+p, timeout=5) for p in ('/painel','/orientacoes','/formacao','/qualidade','/static/css/app.css')]" >/dev/null 2>&1; then ok=0; break; fi
+  sleep 0.5
+done
+docker rm -f "$cid_off" >/dev/null 2>&1
+record AC02-26 "páginas e assets servidos sem rede (--network none)" $ok
 
 # 9. Dados/SQLite fora da imagem e do Git.
 docker run --rm lattes-claude-app:0.1.0 sh -c 'test -z "$(find / -xdev \( -name "*.db" -o -name "*.xml" -path "*curriculos*" -o -name "estudantes.csv" \) 2>/dev/null)"'
