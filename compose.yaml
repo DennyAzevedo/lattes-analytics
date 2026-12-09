@@ -1,0 +1,33 @@
+# Lattes Analytics (ambiente Claude) — ver ENVIRONMENT.md.
+# Variáveis opcionais: LATTES_DATA_ROOT (padrão ./data), LATTES_HTTP_PORT (padrão 8081),
+# LATTES_UID/LATTES_GID (dono dos volumes graváveis no host, padrão 1000).
+name: lattes-claude
+
+services:
+  app:
+    build:
+      context: .
+      target: runtime
+      args:
+        APP_UID: "${LATTES_UID:-1000}"
+        APP_GID: "${LATTES_GID:-1000}"
+    image: lattes-claude-app:0.1.0
+    ports:
+      - "127.0.0.1:${LATTES_HTTP_PORT:-8081}:8000"
+    environment:
+      LATTES_DATA_DIR: /data
+    volumes:
+      - "${LATTES_DATA_ROOT:-./data}/input:/data/input:ro"
+      - "${LATTES_DATA_ROOT:-./data}/storage:/data/storage"
+      - "${LATTES_DATA_ROOT:-./data}/exports:/data/exports"
+      - "${LATTES_DATA_ROOT:-./data}/logs:/data/logs"
+    cpus: 2
+    mem_limit: 1g
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

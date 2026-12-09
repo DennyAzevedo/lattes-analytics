@@ -1,0 +1,3 @@
+caption { caption-side: top; font-weight: 600; color: var(--bs-body-color); }
+.card .fs-4 { font-variant-numeric: tabular-nums; }
+td.text-end { font-variant-numeric: tabular-nums; }

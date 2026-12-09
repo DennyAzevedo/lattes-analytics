@@ -1,0 +1,132 @@
+# Operação — INC-01 (fundação e ingestão)
+
+Requisito na máquina de destino: Docker com Compose. Python, uv e Node **não** são necessários no host.
+
+## 1. Build e start
+
+```bash
+docker compose up -d --build        # http://127.0.0.1:8081 (bind somente localhost)
+curl -s http://127.0.0.1:8081/health
+```
+
+- Projeto Compose `lattes-claude`, 1 container, 1 worker, CPU 2, memória 1 GiB, rootfs somente leitura,
+  `cap_drop: ALL`, `no-new-privileges`, usuário não root.
+- Volumes: `data/input` (somente leitura), `data/storage` (SQLite), `data/exports`, `data/logs`.
+- O usuário do container recebe o UID/GID de `LATTES_UID`/`LATTES_GID` (padrão 1000) para gravar nos
+  volumes do host. Se o seu UID não for 1000: `LATTES_UID=$(id -u) LATTES_GID=$(id -g) docker compose up -d --build`.
+- Variáveis opcionais: `LATTES_DATA_ROOT` (padrão `./data`), `LATTES_HTTP_PORT` (padrão 8081),
+  `LATTES_WEB_IMPORT_ENABLED=false` (desabilita o botão de importação),
+  `LATTES_CSV_COLUMN_MAP_FILE` (ver §4).
+
+### Problema conhecido: DNS no BuildKit
+
+Se o build falhar em `uv sync` com `dns error` / `failed to lookup address information`, o BuildKit
+do host não resolve nomes. Isso foi observado neste host: o BuildKit herdou do systemd-resolved
+servidores DNS IPv6 inalcançáveis. Contorno sem alterar a configuração do Docker:
+
+```bash
+docker build --network host --target runtime \
+  --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) -t lattes-claude-app:0.1.0 .
+docker compose up -d --no-build
+```
+
+A correção definitiva (por exemplo, `"dns"` no `daemon.json` do Docker) é decisão do operador.
+
+## 2. Importação
+
+Entradas: `data/input/lista-de-orientadores.csv`, `data/input/estudantes.csv` (UTF-8 com ou sem BOM,
+delimitador `;`) e todos os XMLs em `data/input/curriculos/` (pasta única).
+
+```bash
+docker compose exec app lattes-analytics import          # resumo agregado; exit 0=ok, 1=falha, 2=em andamento
+docker compose exec app lattes-analytics summary         # contagens agregadas da base publicada (JSON)
+```
+
+A interface também tem o botão **Importar/Reimportar dados** (POST com verificação de origem). A
+exclusão mútua entre CLI e web é garantida por `flock` em `data/storage/.import.lock`.
+
+Cada importação reconstrói a base inteira num arquivo temporário em `data/storage/`, verifica
+integridade e chaves estrangeiras e publica com `os.replace` (operação atômica). A versão anterior
+fica em `data/storage/lattes.db.previous`. Falhas fatais (entrada ausente, CSV ilegível ou ambíguo,
+nenhum XML, erro inesperado) mantêm a base publicada intacta. Cada tentativa, inclusive as falhas,
+é registrada de forma agregada em `data/logs/import-runs.jsonl`. Problemas em XMLs individuais
+(malformado, órfão, ID divergente, repetido) não abortam a importação: ficam em `import_issues`
+e na página **Problemas de qualidade**.
+
+## 3. Testes (Python 3.13 no container)
+
+```bash
+docker build --target test -t lattes-claude-test:inc01 .   # use --network host se houver o problema de DNS
+docker run --rm lattes-claude-test:inc01                   # ruff check + ruff format --check + pytest
+scripts/smoke-synthetic.sh                                 # validação ponta a ponta em Docker com dados sintéticos
+```
+
+O `smoke-synthetic.sh` usa um diretório temporário, a porta 18081 e o projeto `lattes-claude-smoke`.
+Ele nunca toca em `data/`. As evidências agregadas vão para `evidence/INC-01/`.
+
+## 4. Colunas dos CSVs
+
+Os cabeçalhos reais não constam da especificação. O importador reconhece as colunas por aliases
+normalizados (sem acento e sem diferença de maiúsculas), por exemplo `ID Lattes`, `Nome`,
+`Matrícula`, `Nível`, `Curso`, `Ingresso`, `Orientador`, `Código` e `Data de atualização`.
+Colunas não mapeadas (como CPF e contatos) nunca são lidas. Se uma coluna obrigatória (`ID Lattes`,
+`Nome`) não for reconhecida, ou se houver ambiguidade, a importação falha e a mensagem lista apenas
+os cabeçalhos encontrados. Nesse caso, crie um JSON de mapeamento fora de `data/input` (por exemplo
+`data/storage/csv-columns.json`):
+
+```json
+{"estudantes": {"lattes_id": "Cabeçalho exato", "name": "Outro cabeçalho"},
+ "orientadores": {"lattes_id": "..."}}
+```
+
+e defina `LATTES_CSV_COLUMN_MAP_FILE=/data/storage/csv-columns.json` em `environment` (por exemplo,
+num `compose.override.yaml` local).
+
+Campos aceitos:
+- orientadores: `lattes_id`, `name`, `advisor_code`, `registry_updated_at`;
+- estudantes: `lattes_id`, `name`, `enrollment`, `level`, `course`, `course_code`, `entry`,
+  `advisor_name`, `advisor_code`, `advisor_lattes_id`.
+
+## 5. Validação local com a base real (somente o operador)
+
+Execute com o agente encerrado e sem enviar nenhum conteúdo ao agente:
+
+```bash
+docker compose up -d --build
+docker compose exec app lattes-analytics import --json > /dev/null; echo "exit=$?"
+docker compose exec app lattes-analytics import > /dev/null; echo "exit=$?"     # AC-09: reimportação
+docker compose run --rm --no-deps \
+  -v ./evidence/LAT-01D-baseline.json:/baseline.json:ro \
+  app python /app/scripts/compare_baseline.py /baseline.json
+```
+
+O `compare_baseline.py` imprime apenas números agregados e PASS/FAIL para AC-03 a AC-08 e AC-10 a
+AC-13, mais linhas INFO para conferência. Os valores do baseline nunca são usados pela lógica da
+aplicação.
+
+Para AC-09 (falha fatal), renomeie temporariamente `data/input/estudantes.csv`, execute o import
+(esperado: `exit=1`), confira que `sha256sum data/storage/lattes.db` não mudou e restaure o arquivo.
+Para AC-18, use `docker compose down && docker compose up -d` e confira que `/health` retorna
+`"database":"ready"`.
+
+Registre somente resultados agregados (contagens, exit codes, PASS/FAIL e tempos) em
+`evidence/INC-01/real-data-operator.md`. Não registre nomes, IDs, títulos nem trechos de
+`import_issues`.
+
+## 6. Escopo do INC-01
+
+Inclui:
+- ingestão bruta;
+- página inicial com status, cobertura e contagens brutas;
+- página de problemas de qualidade.
+
+Não inclui:
+- dashboards finais;
+- deduplicação de obras e projetos;
+- métricas consolidadas;
+- exportações CSV/XLSX/HTML;
+- classificação de carreira;
+- associação de autores por nome.
+
+Esses itens são de incrementos futuros. Plotly.js, NetworkX e OpenPyXL ainda não são dependências,
+porque o INC-01 não os utiliza.

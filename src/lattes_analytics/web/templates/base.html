@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Lattes Analytics{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/bootstrap/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/app.css') }}">
+</head>
+<body>
+  <a class="visually-hidden-focusable" href="#conteudo">Ir para o conteúdo</a>
+  <nav class="navbar navbar-expand-md navbar-dark bg-dark" aria-label="Navegação principal">
+    <div class="container">
+      <a class="navbar-brand" href="/">Lattes Analytics</a>
+      <ul class="navbar-nav me-auto">
+        <li class="nav-item"><a class="nav-link" href="/">Importação e cobertura</a></li>
+        <li class="nav-item"><a class="nav-link" href="/importacao/problemas">Problemas de qualidade</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main id="conteudo" class="container py-4">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="container pb-4 text-body-secondary small">
+    Lattes Analytics {{ version }} — execução local, sem serviços externos. Contagens brutas por ocorrência (sem deduplicação).
+  </footer>
+  <script src="{{ url_for('static', path='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
+  <script type="module" src="{{ url_for('static', path='js/app.js') }}"></script>
+</body>
+</html>

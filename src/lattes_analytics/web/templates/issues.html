@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Problemas de qualidade — Lattes Analytics{% endblock %}
+{% block content %}
+<h1 class="h3">Problemas de qualidade da última importação</h1>
+{% if not has_database %}
+<div class="alert alert-secondary">Nenhuma base importada ainda.</div>
+{% else %}
+<form method="get" class="row g-2 align-items-end mb-3" aria-label="Filtros">
+  <div class="col-auto">
+    <label for="severidade" class="form-label">Gravidade</label>
+    <select id="severidade" name="severidade" class="form-select">
+      <option value="">Todas</option>
+      {% for s in severities %}<option value="{{ s }}" {% if s == severity %}selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label for="categoria" class="form-label">Categoria</label>
+    <select id="categoria" name="categoria" class="form-select">
+      <option value="">Todas</option>
+      {% for c in categories %}<option value="{{ c }}" {% if c == category %}selected{% endif %}>{{ c }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-outline-primary" type="submit">Filtrar</button></div>
+</form>
+<p class="small">{{ total }} problema(s) no recorte{% if total > limit %}; exibindo os primeiros {{ limit }}{% endif %}.</p>
+<div class="table-responsive">
+<table class="table table-sm table-striped align-middle">
+  <caption>Referências apontam para arquivo/linha ou elemento XML de origem.</caption>
+  <thead><tr><th scope="col">Gravidade</th><th scope="col">Categoria</th><th scope="col">Fonte</th><th scope="col">Referência</th><th scope="col">Descrição</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td><span class="badge text-bg-{{ {'error': 'danger', 'warning': 'warning', 'info': 'secondary'}[r.severity] }}">{{ r.severity }}</span></td>
+      <td>{{ r.category }}</td><td>{{ r.source }}</td><td class="text-break">{{ r.reference or '' }}</td><td>{{ r.description }}</td></tr>
+  {% else %}
+    <tr><td colspan="5" class="text-body-secondary">Nenhum problema no recorte.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

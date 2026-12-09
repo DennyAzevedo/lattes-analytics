@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% from "_counts.html" import count_table %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h3 mb-0">Importação e cobertura</h1>
+  {% if import_enabled %}
+  <form method="post" action="/importacao" data-import-form>
+    <button type="submit" class="btn btn-primary" {% if running %}disabled{% endif %}>
+      {% if running %}Importação em andamento…{% elif summary %}Reimportar dados{% else %}Importar dados{% endif %}
+    </button>
+  </form>
+  {% endif %}
+</div>
+
+<div id="import-status" data-running="{{ 'true' if running or flash == 'iniciada' else 'false' }}" aria-live="polite">
+  {% if running or flash == 'iniciada' %}
+  <div class="alert alert-info">Importação em andamento. A página será atualizada ao término.</div>
+  {% elif flash == 'em-andamento' %}
+  <div class="alert alert-warning">Já existe uma importação em andamento; nenhuma nova foi iniciada.</div>
+  {% endif %}
+  {% if last_attempt and not running and flash != 'iniciada' %}
+    {% if last_attempt.status == 'success' %}
+    <div class="alert alert-success">Última tentativa ({{ last_attempt.finished_at }}, {{ last_attempt.trigger }}): {{ last_attempt.message }}</div>
+    {% else %}
+    <div class="alert alert-danger">Última tentativa falhou ({{ last_attempt.finished_at }}, {{ last_attempt.trigger }}): {{ last_attempt.message }}
+      {% if summary %}A base publicada anteriormente foi preservada.{% endif %}</div>
+    {% endif %}
+  {% endif %}
+</div>
+
+{% if not summary %}
+<section class="card mb-4" aria-labelledby="vazio-titulo">
+  <div class="card-body">
+    <h2 id="vazio-titulo" class="h5">Nenhuma base importada</h2>
+    <p class="mb-2">Ainda não há dados publicados. Para importar:</p>
+    <ol class="mb-0">
+      <li>Coloque <code>lista-de-orientadores.csv</code> e <code>estudantes.csv</code> em <code>data/input/</code>.</li>
+      <li>Coloque todos os currículos XML em <code>data/input/curriculos/</code> (pasta única).</li>
+      <li>{% if import_enabled %}Use o botão “Importar dados” ou o comando{% else %}Execute o comando{% endif %} <code>docker compose exec app lattes-analytics import</code>.</li>
+    </ol>
+  </div>
+</section>
+{% else %}
+{% set reg = summary.registry %}{% set cur = summary.curricula %}{% set raw = summary.raw_counts %}
+<section aria-labelledby="ultima-titulo" class="mb-4">
+  <h2 id="ultima-titulo" class="h5">Última importação publicada</h2>
+  <dl class="row small mb-0">
+    <dt class="col-sm-3">Execução</dt><dd class="col-sm-9">#{{ run.id }} — {{ run.status }} ({{ run.trigger }})</dd>
+    <dt class="col-sm-3">Início / fim</dt><dd class="col-sm-9">{{ run.started_at }} / {{ run.finished_at }}</dd>
+    <dt class="col-sm-3">Duração</dt><dd class="col-sm-9">{{ run.duration_seconds if run.duration_seconds is not none else 'desconhecida' }} s</dd>
+    <dt class="col-sm-3">Esquema / versão</dt><dd class="col-sm-9">{{ run.schema_version }} / {{ run.app_version }}</dd>
+    <dt class="col-sm-3">Hash combinado dos XMLs</dt><dd class="col-sm-9"><code class="text-break">{{ run.source_manifest.xml.combined_sha256 }}</code></dd>
+  </dl>
+</section>
+
+<section aria-labelledby="cadastro-titulo" class="mb-4">
+  <h2 id="cadastro-titulo" class="h5">Cadastro e cobertura de currículos</h2>
+  <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
+    {% for label, value in [("Orientadores", reg.faculty), ("Estudantes distintos", reg.students_distinct), ("Vínculos discentes", reg.student_enrollments), ("XMLs importados", cur.imported)] %}
+    <div class="col"><div class="card h-100"><div class="card-body">
+      <div class="small text-body-secondary">{{ label }}</div><div class="fs-4 fw-semibold">{{ value }}</div>
+    </div></div></div>
+    {% endfor %}
+  </div>
+  <div class="table-responsive">
+  <table class="table table-sm align-middle">
+    <caption>Cobertura por papel (pessoas do cadastro com currículo importado).</caption>
+    <thead><tr><th scope="col">Papel</th><th scope="col" class="text-end">Com XML</th><th scope="col" class="text-end">Sem XML</th><th scope="col" class="text-end">ID Lattes inválido/ausente</th></tr></thead>
+    <tbody>
+      <tr><td>Orientadores</td><td class="text-end">{{ cur.faculty_with_curriculum }}</td><td class="text-end">{{ cur.faculty_without_curriculum }}</td><td class="text-end">{{ reg.faculty_invalid_or_missing_id }}</td></tr>
+      <tr><td>Estudantes</td><td class="text-end">{{ cur.students_with_curriculum }}</td><td class="text-end">{{ cur.students_without_curriculum }}</td><td class="text-end">{{ reg.students_invalid_or_missing_id }}</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="row">
+    <div class="col-md-6">{{ count_table("Arquivos XML por situação.", cur.by_status, status_labels) }}</div>
+    <div class="col-md-6">{{ count_table("Vínculos discentes por nível (desconhecido = não informado).", reg.enrollments_by_level) }}</div>
+  </div>
+</section>
+
+<section aria-labelledby="brutas-titulo" class="mb-4">
+  <h2 id="brutas-titulo" class="h5">Contagens brutas por categoria</h2>
+  <p class="small text-body-secondary">Ocorrências registradas nos XMLs importados. Uma mesma obra declarada em vários currículos conta várias vezes; a deduplicação é feita em incremento posterior.</p>
+  <div class="row">
+    <div class="col-lg-6">{{ count_table("Produções (aceitos separados de publicados).", raw.publications_by_category) }}</div>
+    <div class="col-lg-6">
+      {{ count_table("Projetos, vínculos e instituições.", {
+        "Projetos (PROJETO-DE-PESQUISA)": raw.projects,
+        "Integrantes de projetos": raw.project_members,
+        "Projetos com seção de financiadores": raw.projects_with_funders_section,
+        "Financiadores declarados": raw.project_funders,
+        "Vínculos profissionais (VINCULOS)": raw.professional_links,
+        "Atuações profissionais com vínculo": raw.professional_activities_with_links,
+        "Autorias declaradas": raw.publication_authors,
+        "Instituições distintas (nome original)": raw.institutions}) }}
+    </div>
+    <div class="col-lg-6">{{ count_table("Formação acadêmica por nível.", raw.education_by_level) }}</div>
+    <div class="col-lg-6">{{ count_table("Orientações por categoria.", raw.supervisions_by_category) }}</div>
+    <div class="col-lg-6">{{ count_table("Participação e organização de eventos (categorias separadas).", raw.event_participations_by_category) }}</div>
+    <div class="col-lg-6">{{ count_table("Problemas de qualidade por gravidade.", summary.issues.by_severity) }}
+      <a href="/importacao/problemas">Ver problemas de qualidade</a></div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

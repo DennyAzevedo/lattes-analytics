@@ -1,0 +1,13 @@
+{% macro count_table(caption, mapping, labels={}) %}
+<table class="table table-sm table-striped align-middle">
+  <caption>{{ caption }}</caption>
+  <thead><tr><th scope="col">Categoria</th><th scope="col" class="text-end">Ocorrências</th></tr></thead>
+  <tbody>
+  {% for key, value in mapping.items() %}
+    <tr><td>{{ labels.get(key, key) }}</td><td class="text-end">{{ value }}</td></tr>
+  {% else %}
+    <tr><td colspan="2" class="text-body-secondary">Nenhum registro.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}

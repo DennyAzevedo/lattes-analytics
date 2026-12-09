@@ -21,3 +21,8 @@ CLAUDE.local.md
 .cursorrules
 
 prompts/
+
+# INC-01: artefatos locais de banco
+*.db
+*.db-*
+*.sqlite*
