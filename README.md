@@ -250,25 +250,25 @@ As imagens a seguir demonstram a interface da versão 0.5.1. Os nomes das pessoa
 
 Visão geral dos docentes, estudantes, vínculos acadêmicos, cobertura dos currículos, situação curricular e distribuição dos orientandos.
 
-![Painel institucional do Lattes Analytics](docs/images/Tela-do-Painel.webp)
+![Painel institucional do Lattes Analytics](docs/images/Tela-do-Painel.png)
 
 ### Formação acadêmica
 
 Distribuição das formações por nível, situação, período e área de conhecimento, incluindo indicadores de formação nacional e internacional.
 
-![Formação acadêmica](docs/images/Tela-Formacao_Academica.webp)
+![Formação acadêmica](docs/images/Tela-Formacao_Academica.png)
 
 ### Produção científica e técnica
 
 Indicadores de produção curricular, obras únicas, registros brutos, evolução temporal e produção por pesquisador.
 
-![Produção científica e técnica](docs/images/Tela-Producao-Cientifica.webp)
+![Produção científica e técnica](docs/images/Tela-Producao-Cientifica.png)
 
 ### Atuação profissional
 
 Distribuição das atividades e vínculos profissionais, continuidade, evolução temporal, perfil acadêmico e áreas de atuação declaradas.
 
-![Atuação profissional](docs/images/Tela-Atuacao-Profissional.webp)
+![Atuação profissional](docs/images/Tela-Atuacao-Profissional.png)
 
 ## Filtros e interpretação dos resultados
 
