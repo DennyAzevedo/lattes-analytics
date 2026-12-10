@@ -1,7 +1,7 @@
 [project]
 name = "lattes-analytics"
-version = "0.3.0"
-description = "Aplicação web local para análise de currículos Lattes do PPG (INC-01 a INC-03)."
+version = "0.4.0"
+description = "Aplicação web local para análise de currículos Lattes do PPG (INC-01 a INC-04)."
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [

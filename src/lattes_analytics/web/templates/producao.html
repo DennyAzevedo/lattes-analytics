@@ -1,5 +1,5 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars, person_link, work_table %}
+{% from "_ui.html" import card, bars, person_link, work_table, paged %}
 {% block page %}
 {% set g = view.global %}{% set s = view.segment %}
 <div class="alert alert-info small">
@@ -43,21 +43,23 @@
 
 <section class="mb-4" aria-labelledby="t-docentes">
   <h2 id="t-docentes" class="h5">Produção por docente</h2>
-  <div class="table-responsive"><table class="table table-sm small">
+  {% set pg = paginate(view.faculty, "docentes") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
     <caption>Obras únicas com o docente confirmado (titular do registro ou coautor por ID). Totais por pessoa não são aditivos (obras compartilhadas).</caption>
     <thead><tr><th scope="col">Docente</th><th scope="col" class="text-end">Obras</th><th scope="col" class="text-end">Bibliog.</th><th scope="col" class="text-end">Técnica</th><th scope="col" class="text-end">Artística</th><th scope="col" class="text-end">Compartilhadas</th><th scope="col" class="text-end">Registros no próprio currículo</th></tr></thead>
-    <tbody>{% for r in view.faculty %}<tr><td>{{ person_link(r.person, 'docente') }}</td><td class="text-end">{{ r.count }}</td><td class="text-end">{{ r.bibliographic }}</td><td class="text-end">{{ r.technical }}</td><td class="text-end">{{ r.artistic }}</td><td class="text-end">{{ r.shared }}</td><td class="text-end">{{ r.raw }}</td></tr>{% else %}<tr><td colspan="7" class="text-body-secondary">Nenhum docente no recorte.</td></tr>{% endfor %}</tbody>
-  </table></div>
+    <tbody>{% for r in pg.items %}<tr><td>{{ person_link(r.person, 'docente') }}</td><td class="text-end">{{ r.count }}</td><td class="text-end">{{ r.bibliographic }}</td><td class="text-end">{{ r.technical }}</td><td class="text-end">{{ r.artistic }}</td><td class="text-end">{{ r.shared }}</td><td class="text-end">{{ r.raw }}</td></tr>{% else %}<tr><td colspan="7" class="text-body-secondary">Nenhum docente no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
 </section>
 
 <section class="mb-4" aria-labelledby="t-discentes">
   <h2 id="t-discentes" class="h5">Produção por discente e relação com o ingresso</h2>
   <p class="small">Relação temporal com o <strong>primeiro ingresso</strong> conhecido (dos vínculos do recorte). “Posterior ao ingresso” não significa produção no âmbito do programa; produção no mesmo ano do ingresso tem ordem temporal indeterminada (só há o ano).</p>
-  <div class="table-responsive"><table class="table table-sm small">
+  {% set pg = paginate(view.students, "discentes") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
     <caption>Obras únicas por discente (produção curricular total e relação temporal).</caption>
     <thead><tr><th scope="col">Discente</th><th scope="col" class="text-end">Obras (total)</th>{% for c in view.temporal_classes %}<th scope="col" class="text-end">{{ label(c) }}</th>{% endfor %}<th scope="col" class="text-end">Compartilhadas</th></tr></thead>
-    <tbody>{% for r in view.students %}<tr><td>{{ person_link(r.person, 'discente') }}</td><td class="text-end">{{ r.count }}</td>{% for c in view.temporal_classes %}<td class="text-end">{{ r[c] }}</td>{% endfor %}<td class="text-end">{{ r.shared }}</td></tr>{% else %}<tr><td colspan="8" class="text-body-secondary">Nenhum discente no recorte.</td></tr>{% endfor %}</tbody>
-  </table></div>
+    <tbody>{% for r in pg.items %}<tr><td>{{ person_link(r.person, 'discente') }}</td><td class="text-end">{{ r.count }}</td>{% for c in view.temporal_classes %}<td class="text-end">{{ r[c] }}</td>{% endfor %}<td class="text-end">{{ r.shared }}</td></tr>{% else %}<tr><td colspan="8" class="text-body-secondary">Nenhum discente no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
   <div class="row">
     {% for title, rows, ns in (("Por nível do vínculo", view.by_level, "level"), ("Por turma (ano de ingresso)", view.by_cohort, "")) %}
     <div class="col-lg-6"><div class="table-responsive"><table class="table table-sm small">
@@ -83,8 +85,7 @@
 </section>
 
 <section class="mb-4" aria-labelledby="t-obras">
-  <h2 id="t-obras" class="h5">Obras únicas no recorte ({{ view.works_total }})</h2>
-  {% if view.works_total > view.limit %}<p class="small">Exibindo as primeiras {{ view.limit }}.</p>{% endif %}
-  {{ work_table("Obras únicas com pesquisadores confirmados, método de consolidação e número de registros de origem.", view.works) }}
+  <h2 id="t-obras" class="h5">Obras únicas no recorte ({{ view.works_total | num }})</h2>
+  {% set pg = paginate(view.works, "obras") %}{% call paged(pg) %}{{ work_table("Obras únicas com pesquisadores confirmados, método de consolidação e número de registros de origem.", pg.items) }}{% endcall %}
 </section>
 {% endblock %}

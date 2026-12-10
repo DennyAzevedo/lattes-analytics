@@ -1,4 +1,33 @@
-{# Componentes compartilhados do INC-02: filtros, razões, barras e estados. #}
+{# Componentes compartilhados: filtros, razões, barras, paginação e estados. #}
+
+{# Paginação server-side (INC-04): intervalo exibido, navegação e registros por página. #}
+{% macro pager(pg) -%}
+<nav class="d-flex flex-wrap align-items-center gap-2 small mb-3" aria-label="Paginação da tabela">
+  <span>{% if pg.total %}Exibindo {{ pg.start | num }}–{{ pg.end | num }} de {{ pg.total | num }} registros · página {{ pg.page | num }} de {{ pg.pages | num }}{% else %}Nenhum registro{% endif %}</span>
+  {% if pg.pages > 1 %}
+  <ul class="pagination pagination-sm mb-0">
+    {% for target, text in [(1, "Primeira"), (pg.page - 1, "Anterior"), (pg.page + 1, "Próxima"), (pg.pages, "Última")] %}
+    {% set off = target < 1 or target > pg.pages or target == pg.page %}
+    <li class="page-item{% if off %} disabled{% endif %}">{% if off %}<span class="page-link">{{ text }}</span>{% else %}<a class="page-link" href="{{ pg.url(page=target) }}">{{ text }}</a>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if pg.total > pg.sizes[0] %}
+  <span class="ms-sm-auto">Por página:</span>
+  <ul class="pagination pagination-sm mb-0">
+    {% for n in pg.sizes %}<li class="page-item{% if n == pg.per_page %} active{% endif %}"><a class="page-link" href="{{ pg.url(page=1, per_page=n) }}"{% if n == pg.per_page %} aria-current="true"{% endif %}>{{ n }}</a></li>{% endfor %}
+  </ul>
+  {% endif %}
+</nav>
+{%- endmacro %}
+
+{# Envolve uma tabela paginada: âncora para a navegação manter a posição na página. #}
+{% macro paged(pg) -%}
+<div id="tabela-{{ pg.key }}">
+{{ caller() }}
+{{ pager(pg) }}
+</div>
+{%- endmacro %}
 
 {% macro ratio(r) -%}
 {%- if r.pct is none -%}<span class="text-body-secondary">indisponível</span> ({{ r.numerator }}/{{ r.denominator }})
@@ -8,7 +37,7 @@
 {% macro card(label_text, value, note="") -%}
 <div class="col"><div class="card h-100"><div class="card-body">
   <div class="small text-body-secondary">{{ label_text }}</div>
-  <div class="fs-4 fw-semibold">{{ value }}</div>
+  <div class="fs-4 fw-semibold">{{ value | num }}</div>
   {% if note %}<div class="small text-body-secondary">{{ note }}</div>{% endif %}
 </div></div></div>
 {%- endmacro %}
@@ -25,8 +54,8 @@
   <tbody>
   {% for row in rows %}
     {% set v = row[value] %}
-    <tr><td>{{ label(row[key], ns) }}</td><td class="text-end">{{ v }}</td>
-      {% for col, col_label in columns %}<td class="text-end">{{ row[col] }}</td>{% endfor %}
+    <tr><td>{{ label(row[key], ns) }}</td><td class="text-end">{{ v | num }}</td>
+      {% for col, col_label in columns %}<td class="text-end">{{ row[col] | num }}</td>{% endfor %}
       <td><svg class="bar" width="100%" height="14" aria-hidden="true" focusable="false"><title>{{ label(row[key], ns) }}: {{ v }}</title><rect x="0" y="2" height="10" rx="2" width="{{ ((v / peak * 100) if peak else 0) | round(2) }}%"></rect></svg></td></tr>
   {% else %}
     <tr><td colspan="{{ 3 + columns|length }}" class="text-body-secondary">Nenhum registro no recorte.</td></tr>
@@ -149,6 +178,60 @@
       {% for s in ("informado", "nao_informado") %}<option value="{{ s }}" {% if f.financiamento == s %}selected{% endif %}>{{ label(s) }}</option>{% endfor %}
       </select></div>
   {% endif %}
+  {% if "instituicao" in fields %}
+    <div class="col-sm-6 col-lg-3"><label class="form-label" for="f-inst">Instituição</label>
+      <select class="form-select" id="f-inst" name="instituicao"><option value="">Todas</option>
+      {% for i in options.institutions %}<option value="{{ i }}" {% if f.instituicao == i %}selected{% endif %}>{{ i }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
+  {% if "vinc_tipo" in fields %}
+    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-vt">Tipo de vínculo</label>
+      <select class="form-select" id="f-vt" name="vinc_tipo"><option value="">Todos</option>
+      {% for k in options.job_kinds %}<option value="{{ k }}" {% if f.vinc_tipo == k %}selected{% endif %}>{{ label(k) }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
+  {% if "vinc_situacao" in fields %}
+    <div class="col-sm-6 col-lg-3"><label class="form-label" for="f-vs">Situação do vínculo profissional</label>
+      <select class="form-select" id="f-vs" name="vinc_situacao"><option value="">Todas</option>
+      {% for s in options.job_situations %}<option value="{{ s }}" {% if f.vinc_situacao == s %}selected{% endif %}>{{ label(s) }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
+  {% if "evt_categoria" in fields %}
+    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-ec">Categoria de evento</label>
+      <select class="form-select" id="f-ec" name="evt_categoria"><option value="">Todas</option>
+      {% for c in options.event_categories %}<option value="{{ c }}" {% if f.evt_categoria == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
+  {% if "evt_forma" in fields %}
+    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-ef">Forma</label>
+      <select class="form-select" id="f-ef" name="evt_forma"><option value="">Todas</option>
+      {% for c in ("PARTICIPACAO", "ORGANIZACAO") %}<option value="{{ c }}" {% if f.evt_forma == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
+  {% if "intl_natureza" in fields %}
+    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-in">Natureza da atividade</label>
+      <select class="form-select" id="f-in" name="intl_natureza"><option value="">Todas</option>
+      {% for c in options.international_natures %}<option value="{{ c }}" {% if f.intl_natureza == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
+  {% if "pais" in fields %}
+    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-pais">País</label>
+      <select class="form-select" id="f-pais" name="pais"><option value="">Todos</option>
+      {% for c in options.countries %}<option value="{{ c }}" {% if f.pais == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
+  {% if "bolsa" in fields %}
+    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-bolsa">Bolsa</label>
+      <select class="form-select" id="f-bolsa" name="bolsa"><option value="">Todas</option>
+      {% for c in options.scholarship_statuses %}<option value="{{ c }}" {% if f.bolsa == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
+  {% if "matriz" in fields %}
+    <div class="col-6 col-lg-2"><label class="form-label" for="f-mx">Pesquisadores na matriz</label>
+      <select class="form-select" id="f-mx" name="matriz">
+      {% for n in (10, 15, 20) %}<option value="{{ n }}" {% if f.matriz == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
   {% if "referencia" in fields %}
     <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-ref">Data de referência</label>
       <input class="form-control" id="f-ref" name="referencia" type="date" value="{{ reference.value.isoformat() }}"></div>
@@ -180,6 +263,15 @@
 {% if "proj_natureza" in fields and f.proj_natureza %}{% set _ = items.append("Natureza: " ~ label(f.proj_natureza)) %}{% endif %}
 {% if "proj_situacao" in fields and f.proj_situacao %}{% set _ = items.append("Situação do projeto: " ~ label(f.proj_situacao)) %}{% endif %}
 {% if "financiamento" in fields and f.financiamento %}{% set _ = items.append("Financiamento: " ~ label(f.financiamento)) %}{% endif %}
+{% if "instituicao" in fields and f.instituicao %}{% set _ = items.append("Instituição: " ~ f.instituicao) %}{% endif %}
+{% if "vinc_tipo" in fields and f.vinc_tipo %}{% set _ = items.append("Tipo de vínculo: " ~ label(f.vinc_tipo)) %}{% endif %}
+{% if "vinc_situacao" in fields and f.vinc_situacao %}{% set _ = items.append("Situação: " ~ label(f.vinc_situacao)) %}{% endif %}
+{% if "evt_categoria" in fields and f.evt_categoria %}{% set _ = items.append("Categoria: " ~ label(f.evt_categoria)) %}{% endif %}
+{% if "evt_forma" in fields and f.evt_forma %}{% set _ = items.append("Forma: " ~ label(f.evt_forma)) %}{% endif %}
+{% if "intl_natureza" in fields and f.intl_natureza %}{% set _ = items.append("Natureza: " ~ label(f.intl_natureza)) %}{% endif %}
+{% if "pais" in fields and f.pais %}{% set _ = items.append("País: " ~ label(f.pais)) %}{% endif %}
+{% if "bolsa" in fields and f.bolsa %}{% set _ = items.append("Bolsa: " ~ label(f.bolsa)) %}{% endif %}
+{% if "matriz" in fields and f.matriz != 15 %}{% set _ = items.append("Matriz: " ~ f.matriz ~ " pesquisadores") %}{% endif %}
 <p class="small mb-2" aria-live="polite"><strong>Filtros ativos:</strong>
   {% if items %}{{ items | join("; ") }}{% else %}nenhum (universo completo){% endif %}.</p>
 {% if f.errors %}<div class="alert alert-warning py-2 small">Filtro(s) inválido(s) ignorado(s): {{ f.errors | join(", ") }}.</div>{% endif %}
@@ -213,16 +305,17 @@
 {% macro educations_table(items) -%}
 <div class="table-responsive">
 <table class="table table-sm align-middle">
-  <caption>Formação acadêmica declarada no currículo (cada registro é uma ocorrência).</caption>
-  <thead><tr><th scope="col">Categoria</th><th scope="col">Curso</th><th scope="col">Instituição</th><th scope="col" class="text-end">Início</th><th scope="col" class="text-end">Conclusão</th><th scope="col">Situação</th></tr></thead>
+  <caption>Formação acadêmica de graduação em diante declarada no currículo (cada registro é uma ocorrência; bolsa é registro curricular).</caption>
+  <thead><tr><th scope="col">Categoria</th><th scope="col">Curso</th><th scope="col">Instituição</th><th scope="col">País declarado</th><th scope="col" class="text-end">Início</th><th scope="col" class="text-end">Conclusão</th><th scope="col">Situação</th><th scope="col">Bolsa</th></tr></thead>
   <tbody>
   {% for e in items %}
-    <tr><td>{{ label(e.category) }}{% if e.category == "OUTROS" %} <span class="small text-body-secondary">({{ e.tag }})</span>{% endif %}</td>
-      <td>{{ e.course_name or "—" }}</td><td>{{ e.institution_name or "—" }}</td>
+    <tr><td>{{ label(e.category) }}</td>
+      <td>{{ e.course_name or "—" }}</td><td>{{ e.institution_name or "—" }}</td><td>{{ label(e.institution_country or "PAIS_NAO_INFORMADO") }}</td>
       <td class="text-end">{{ e.start_year or "—" }}</td><td class="text-end">{{ e.end_year or "—" }}</td>
-      <td>{{ label(e.status) }}{% if e.status in ("OUTRO",) %} <span class="small">({{ e.status_raw }})</span>{% endif %}</td></tr>
+      <td>{{ label(e.status) }}{% if e.status in ("OUTRO",) %} <span class="small">({{ e.status_raw }})</span>{% endif %}</td>
+      <td>{{ label(e.scholarship_status) }}{% if e.agency %} <span class="text-body-secondary">({{ e.agency }})</span>{% endif %}</td></tr>
   {% else %}
-    <tr><td colspan="6" class="text-body-secondary">Nenhuma formação disponível (sem currículo associado ou sem registros).</td></tr>
+    <tr><td colspan="8" class="text-body-secondary">Nenhuma formação elegível disponível (sem currículo associado ou sem registros).</td></tr>
   {% endfor %}
   </tbody>
 </table>
@@ -317,6 +410,49 @@
       <td class="text-end">{{ p.records | length }}</td></tr>
   {% else %}
     <tr><td colspan="{{ 9 if show_role else 8 }}" class="text-body-secondary">Nenhum projeto.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{%- endmacro %}
+
+{# INC-04: vínculos profissionais (ocorrências), com atividades da mesma atuação. #}
+{% macro job_table(caption, rows, show_person=False) -%}
+<div class="table-responsive">
+<table class="table table-sm table-striped align-middle small">
+  <caption>{{ caption }}</caption>
+  <thead><tr>{% if show_person %}<th scope="col">Pessoa</th>{% endif %}<th scope="col">Período</th><th scope="col">Instituição</th><th scope="col">País declarado</th><th scope="col">Tipo de vínculo</th><th scope="col">Enquadramento</th><th scope="col">Situação</th><th scope="col">Atividades associadas</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set j = r.job %}
+    <tr>{% if show_person %}<td>{{ person_link(r.person, 'docente' if r.person.is_faculty else 'discente') }}</td>{% endif %}
+      <td class="text-nowrap">{{ j.start_year or "?" }}{% if j.start_month %}/{{ "%02d" | format(j.start_month) }}{% endif %} – {% if j.end_year %}{{ j.end_year }}{% if j.end_month %}/{{ "%02d" | format(j.end_month) }}{% endif %}{% else %}término não informado{% endif %}</td>
+      <td>{{ j.institution or "não informada" }}</td><td>{{ label(j.country) }}</td>
+      <td>{{ label(j.kind) }}{% if j.is_employment == 1 %} <span class="text-body-secondary">(empregatício)</span>{% endif %}</td>
+      <td>{{ j.position or "—" }}{% if j.weekly_hours %} <span class="text-body-secondary">· {{ j.weekly_hours }} h/sem.</span>{% endif %}</td>
+      <td>{{ label(r.situation) }}</td>
+      <td>{% for t in r.tasks %}{{ label(t.category) }}{% if t.description %}: {{ t.description }}{% endif %}{% if t.start_year %} ({{ t.start_year }}–{{ t.end_year or "" }}){% endif %}{% if not loop.last %}<br>{% endif %}{% else %}<span class="text-body-secondary">—</span>{% endfor %}</td></tr>
+  {% else %}
+    <tr><td colspan="{{ 8 if show_person else 7 }}" class="text-body-secondary">Nenhum vínculo profissional.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{%- endmacro %}
+
+{# INC-04: registros de participação/organização de eventos (não são publicações). #}
+{% macro event_table(caption, rows, show_person=False) -%}
+<div class="table-responsive">
+<table class="table table-sm table-striped align-middle small">
+  <caption>{{ caption }}</caption>
+  <thead><tr>{% if show_person %}<th scope="col">Pessoa</th>{% endif %}<th scope="col" class="text-end">Ano</th><th scope="col">Forma</th><th scope="col">Categoria</th><th scope="col">Evento</th><th scope="col">Local</th><th scope="col">Título/participação</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set e = r.event if r.event is defined else r %}
+    <tr>{% if show_person %}<td>{{ person_link(r.person, 'docente' if r.person.is_faculty else 'discente') }}</td>{% endif %}
+      <td class="text-end">{{ e.year or "—" }}</td><td>{{ label(e.form) }}</td><td>{{ label(e.category) }}</td>
+      <td>{{ e.name or "(sem nome)" }}</td><td>{{ e.city or "" }}{% if e.city %}, {% endif %}{{ label(e.country) }}</td>
+      <td>{{ e.title or "—" }}{% if e.participation_type %} <span class="text-body-secondary">({{ e.participation_type }})</span>{% endif %}</td></tr>
+  {% else %}
+    <tr><td colspan="{{ 7 if show_person else 6 }}" class="text-body-secondary">Nenhum registro de evento.</td></tr>
   {% endfor %}
   </tbody>
 </table>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_ui.html" import pager %}
 {% block title %}Problemas de qualidade — Lattes Analytics{% endblock %}
 {% block content %}
 <h1 class="h3">Problemas de qualidade da última importação</h1>
@@ -10,32 +11,33 @@
     <label for="severidade" class="form-label">Gravidade</label>
     <select id="severidade" name="severidade" class="form-select">
       <option value="">Todas</option>
-      {% for s in severities %}<option value="{{ s }}" {% if s == severity %}selected{% endif %}>{{ s }}</option>{% endfor %}
+      {% for s in severities %}<option value="{{ s }}" {% if s == severity %}selected{% endif %}>{{ label(s) }}</option>{% endfor %}
     </select>
   </div>
   <div class="col-auto">
     <label for="categoria" class="form-label">Categoria</label>
     <select id="categoria" name="categoria" class="form-select">
       <option value="">Todas</option>
-      {% for c in categories %}<option value="{{ c }}" {% if c == category %}selected{% endif %}>{{ c }}</option>{% endfor %}
+      {% for c in categories %}<option value="{{ c }}" {% if c == category %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
     </select>
   </div>
   <div class="col-auto"><button class="btn btn-outline-primary" type="submit">Filtrar</button></div>
 </form>
-<p class="small">{{ total }} problema(s) no recorte{% if total > limit %}; exibindo os primeiros {{ limit }}{% endif %}.</p>
-<div class="table-responsive">
+<p class="small">{{ page.total | num }} problema(s) no recorte. Códigos técnicos originais aparecem entre parênteses para rastreabilidade.</p>
+<div class="table-responsive" id="tabela-{{ page.key }}">
 <table class="table table-sm table-striped align-middle">
   <caption>Referências apontam para arquivo/linha ou elemento XML de origem.</caption>
   <thead><tr><th scope="col">Gravidade</th><th scope="col">Categoria</th><th scope="col">Fonte</th><th scope="col">Referência</th><th scope="col">Descrição</th></tr></thead>
   <tbody>
-  {% for r in rows %}
-    <tr><td><span class="badge text-bg-{{ {'error': 'danger', 'warning': 'warning', 'info': 'secondary'}[r.severity] }}">{{ r.severity }}</span></td>
-      <td>{{ r.category }}</td><td>{{ r.source }}</td><td class="text-break">{{ r.reference or '' }}</td><td>{{ r.description }}</td></tr>
+  {% for r in page.items %}
+    <tr><td><span class="badge text-bg-{{ {'error': 'danger', 'warning': 'warning', 'info': 'secondary'}[r.severity] }}">{{ label(r.severity) }}</span></td>
+      <td>{{ label(r.category) }}{% if label(r.category) != r.category %} <span class="small text-body-secondary">({{ r.category }})</span>{% endif %}</td><td>{{ r.source }}</td><td class="text-break">{{ r.reference or '' }}</td><td>{{ r.description }}</td></tr>
   {% else %}
     <tr><td colspan="5" class="text-body-secondary">Nenhum problema no recorte.</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+{{ pager(page) }}
 {% endif %}
 {% endblock %}

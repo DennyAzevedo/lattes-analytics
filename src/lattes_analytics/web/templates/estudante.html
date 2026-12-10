@@ -1,5 +1,5 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import educations_table, supervision_table, relation_table, work_table, project_table %}
+{% from "_ui.html" import educations_table, supervision_table, relation_table, work_table, project_table, paged, job_table, event_table %}
 {% block heading %}{% if profile %}{{ profile.person.name or "(sem nome)" }} <span class="small text-body-secondary">discente</span>{% else %}Perfil não encontrado{% endif %}{% endblock %}
 {% block page %}
 {% if not profile %}<div class="alert alert-secondary">Estudante não encontrado. <a href="/estudantes">Voltar à lista</a>.</div>{% else %}
@@ -19,16 +19,23 @@
 </div></div>
 {% endfor %}
 <h2 class="h5">Formação acadêmica</h2>
-{{ educations_table(profile.educations) }}
+<p class="small">Bolsas nas formações (registro curricular): com bolsa {{ trajectory.scholarships.COM_BOLSA }}; explicitamente sem bolsa {{ trajectory.scholarships.SEM_BOLSA }}; não informada {{ trajectory.scholarships.BOLSA_NAO_INFORMADA }}.</p>
+{% set pg = paginate(profile.educations, "formacao", PROFILE_PAGE) %}{% call paged(pg) %}{{ educations_table(pg.items) }}{% endcall %}
 <h2 class="h5">Relações curriculares não confirmadas ao vínculo</h2>
-{{ supervision_table("Ocorrências em currículos de terceiros que identificam ou mencionam esta pessoa, sem associação definitiva a um vínculo.", profile.related, show_owner=True) }}
+{% set pg = paginate(profile.related, "relacionadas", PROFILE_PAGE) %}{% call paged(pg) %}{{ supervision_table("Ocorrências em currículos de terceiros que identificam ou mencionam esta pessoa, sem associação definitiva a um vínculo.", pg.items, show_owner=True) }}{% endcall %}
 <p class="small">Ocorrências de orientação declaradas no próprio currículo (como titular): {{ profile.own_occurrences }} — não promovidas a orientação institucional.</p>
 <h2 class="h5">Produção (obras únicas)</h2>
 <p class="small">{{ research.works | length }} obra(s) única(s) com esta pessoa confirmada (titular ou coautoria por ID); {{ research.raw_own }} registro(s) bruto(s) no próprio currículo.
   {% for r in research.by_category %}{{ label(r.key) }}: {{ r.count }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
 <p class="small">Relação com o primeiro ingresso: {% for r in research.temporal %}{{ label(r.key) }}: {{ r.count }}{% if not loop.last %}; {% endif %}{% endfor %}. A atribuição a um vínculo específico só ocorre quando há um único vínculo compatível; “posterior ao ingresso” não implica produção no âmbito do programa.</p>
-{{ work_table("Produção curricular (toda a carreira).", research.works, temporal=True) }}
+{% set pg = paginate(research.works, "obras", PROFILE_PAGE) %}{% call paged(pg) %}{{ work_table("Produção curricular (toda a carreira).", pg.items, temporal=True) }}{% endcall %}
 <h2 class="h5">Projetos</h2>
-{{ project_table("Projetos únicos com esta pessoa confirmada (titular do registro ou integrante por ID).", research.projects, show_role=True) }}
+{% set pg = paginate(research.projects, "projetos", PROFILE_PAGE) %}{% call paged(pg) %}{{ project_table("Projetos únicos com esta pessoa confirmada (titular do registro ou integrante por ID).", pg.items, show_role=True) }}{% endcall %}
+<h2 class="h5">Trajetória profissional</h2>
+<p class="small">{{ trajectory.jobs | length }} vínculo(s) profissional(is) declarado(s), em ordem cronológica. Vínculo profissional não é vínculo acadêmico com o programa; “atual” só com indicador explícito na fonte.</p>
+{% set pg = paginate(trajectory.jobs, "trajetoria", PROFILE_PAGE) %}{% call paged(pg) %}{{ job_table("Trajetória cronológica resumida (registros curriculares).", pg.items) }}{% endcall %}
+<h2 class="h5">Eventos</h2>
+<p class="small">Participação: {{ trajectory.participations }}; organização: {{ trajectory.organizations }}; eventos distintos: {{ trajectory.distinct_events }}. Participação em evento não é publicação.</p>
+{% set pg = paginate(trajectory.events, "eventos", PROFILE_PAGE) %}{% call paged(pg) %}{{ event_table("Registros de participação e organização de eventos.", pg.items) }}{% endcall %}
 {% endif %}
 {% endblock %}

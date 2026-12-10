@@ -1,0 +1,52 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import card, bars, person_link, paged, job_table %}
+{% block page %}
+{% set c = view.cards %}
+<div class="alert alert-info small">
+  Vínculos <strong>profissionais</strong> declarados na atuação profissional do currículo (cada registro é uma ocorrência; pessoas são contadas à parte).
+  Não se confundem com o vínculo acadêmico institucional do programa (cadastro de estudantes).
+  “Atual” somente quando a fonte traz indicador explícito; vínculo sem data de término <strong>não</strong> é considerado ativo.
+  Com período filtrado, um vínculo sem término informado só conta no seu ano de início.
+</div>
+<div class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3 mb-3">
+  {{ card("Vínculos profissionais", c.occurrences, "ocorrências") }}
+  {{ card("Pessoas distintas", c.persons, "de " ~ (c.population | num) ~ " no perfil") }}
+  {{ card("Instituições distintas", c.institutions, "nome original") }}
+  {{ card("Atuais (indicados na fonte)", c.current) }}
+  {{ card("Sem término informado", c.no_end, "situação não determinada") }}
+  {{ card("Sem ano de início", c.without_start, "fora do período filtrado" if c.excluded_without_start else "no recorte") }}
+</div>
+<div class="row">
+  <div class="col-lg-6">{{ bars("Situação do vínculo profissional (na data de referência).", view.by_situation, columns=[("persons", "Pessoas")], value_label="Vínculos") }}</div>
+  <div class="col-lg-6">{{ bars("Tipo de vínculo declarado (valor original).", view.by_type, columns=[("persons", "Pessoas")], value_label="Vínculos") }}</div>
+  <div class="col-lg-6">{{ bars("Distribuição por perfil acadêmico (pessoas com os dois papéis aparecem nos dois).", view.by_profile, columns=[("persons", "Pessoas"), ("current", "Atuais")], value_label="Vínculos") }}</div>
+  <div class="col-lg-6">{{ bars("Instituições com mais vínculos (até 15 de " ~ (view.institutions_total | num) ~ ").", view.by_institution, columns=[("persons", "Pessoas")], value_label="Vínculos") }}</div>
+  <div class="col-lg-6">{{ bars("Vínculos por ano de início.", view.by_start_year, columns=[("persons", "Pessoas")], value_label="Vínculos") }}</div>
+  <div class="col-lg-6">{{ bars("Atividades associadas às atuações dos vínculos do recorte (" ~ (view.tasks_total | num) ~ " registros).", view.tasks, columns=[("persons", "Pessoas")], value_label="Atividades") }}</div>
+</div>
+
+<section class="mb-4" aria-labelledby="t-inst">
+  <h2 id="t-inst" class="h5">Instituições</h2>
+  {% set pg = paginate(view.institution_rows, "instituicoes") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
+    <caption>Todas as instituições de atuação do recorte (nome original declarado).</caption>
+    <thead><tr><th scope="col">Instituição</th><th scope="col" class="text-end">Vínculos</th><th scope="col" class="text-end">Pessoas</th></tr></thead>
+    <tbody>{% for r in pg.items %}<tr><td>{{ r.key }}</td><td class="text-end">{{ r.count | num }}</td><td class="text-end">{{ r.persons | num }}</td></tr>{% else %}<tr><td colspan="3" class="text-body-secondary">Nenhuma.</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
+</section>
+
+<section class="mb-4" aria-labelledby="t-pessoas">
+  <h2 id="t-pessoas" class="h5">Por pesquisador(a)</h2>
+  {% set pg = paginate(view.persons, "pessoas") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
+    <caption>Vínculos profissionais por pessoa no recorte.</caption>
+    <thead><tr><th scope="col">Pessoa</th><th scope="col" class="text-end">Vínculos</th><th scope="col" class="text-end">Instituições</th><th scope="col" class="text-end">Atuais</th></tr></thead>
+    <tbody>{% for r in pg.items %}<tr><td>{{ person_link(r.person, 'docente' if r.person.is_faculty else 'discente') }}</td><td class="text-end">{{ r.count | num }}</td><td class="text-end">{{ r.institutions | num }}</td><td class="text-end">{{ r.current | num }}</td></tr>{% else %}<tr><td colspan="4" class="text-body-secondary">Nenhuma pessoa no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
+</section>
+
+<section class="mb-4" aria-labelledby="t-vinculos">
+  <h2 id="t-vinculos" class="h5">Vínculos profissionais no recorte</h2>
+  {% set pg = paginate(view.jobs, "vinculos") %}{% call paged(pg) %}{{ job_table("Ocorrências de vínculo com atividades associadas à mesma atuação.", pg.items, show_person=True) }}{% endcall %}
+</section>
+{% endblock %}

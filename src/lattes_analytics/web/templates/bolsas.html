@@ -1,0 +1,41 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import card, bars, person_link, paged %}
+{% block page %}
+{% set c = view.cards %}
+<div class="alert alert-info small">
+  Bolsas declaradas nas formações acadêmicas de graduação em diante (campo de bolsa do currículo). São <strong>registros curriculares</strong>:
+  não são atribuídas ao vínculo institucional atual nem confundidas com financiamento de projetos.
+  Campo ausente = “bolsa não informada” (não significa ausência de bolsa). Valores, duração e modalidade não constam da fonte e não são estimados.
+</div>
+<div class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3 mb-3">
+  {{ card("Formações no recorte", c.records, "ocorrências") }}
+  {{ card("Com bolsa", c.COM_BOLSA, "ocorrências") }}
+  {{ card("Explicitamente sem bolsa", c.SEM_BOLSA, "ocorrências") }}
+  {{ card("Bolsa não informada", c.BOLSA_NAO_INFORMADA, "ocorrências") }}
+  {{ card("Pessoas com bolsa", c.persons_with, "ao menos uma formação com bolsa") }}
+  {{ card("Pessoas com informação de bolsa", c.persons_explicit, "com ou sem bolsa, explícito") }}
+</div>
+{% if c.excluded_without_year %}<p class="small">{{ c.without_year | num }} formação(ões) sem ano de início ficaram fora do período filtrado.</p>{% endif %}
+
+<div class="table-responsive"><table class="table table-sm small">
+  <caption>Por nível de formação (ocorrências).</caption>
+  <thead><tr><th scope="col">Nível</th><th scope="col" class="text-end">Formações</th><th scope="col" class="text-end">Com bolsa</th><th scope="col" class="text-end">Sem bolsa</th><th scope="col" class="text-end">Não informada</th><th scope="col" class="text-end">Pessoas com bolsa</th></tr></thead>
+  <tbody>{% for r in view.by_level %}<tr><td>{{ label(r.key) }}</td><td class="text-end">{{ r.count | num }}</td><td class="text-end">{{ r.COM_BOLSA | num }}</td><td class="text-end">{{ r.SEM_BOLSA | num }}</td><td class="text-end">{{ r.BOLSA_NAO_INFORMADA | num }}</td><td class="text-end">{{ r.persons | num }}</td></tr>{% else %}<tr><td colspan="6" class="text-body-secondary">Nenhuma formação no recorte.</td></tr>{% endfor %}</tbody>
+</table></div>
+
+<div class="row">
+  <div class="col-lg-6">{{ bars("Agências/instituições financiadoras (formações com bolsa).", view.by_agency, columns=[("persons", "Pessoas")], value_label="Formações") }}</div>
+  <div class="col-lg-6">{{ bars("Por perfil acadêmico (pessoas com os dois papéis aparecem nos dois).", view.by_profile, value="COM_BOLSA", columns=[("SEM_BOLSA", "Sem bolsa"), ("BOLSA_NAO_INFORMADA", "Não informada"), ("persons_with", "Pessoas com bolsa")], value_label="Com bolsa") }}</div>
+  <div class="col-lg-6">{{ bars("Por ano de início da formação.", view.by_year, value="COM_BOLSA", columns=[("SEM_BOLSA", "Sem bolsa"), ("BOLSA_NAO_INFORMADA", "Não informada")], value_label="Com bolsa") }}</div>
+</div>
+
+<section class="mb-4" aria-labelledby="t-lista">
+  <h2 id="t-lista" class="h5">Registros de formação no recorte</h2>
+  {% set pg = paginate(view.rows, "bolsas") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
+    <caption>Formações elegíveis com a situação de bolsa declarada (registro curricular).</caption>
+    <thead><tr><th scope="col">Pessoa</th><th scope="col">Nível</th><th scope="col">Curso</th><th scope="col">Instituição</th><th scope="col" class="text-end">Início</th><th scope="col" class="text-end">Conclusão</th><th scope="col">Bolsa</th><th scope="col">Agência</th></tr></thead>
+    <tbody>{% for r in pg.items %}{% set e = r.education %}<tr><td>{{ person_link(r.person, 'docente' if r.person.is_faculty else 'discente') }}</td><td>{{ label(e.category) }}</td><td>{{ e.course_name or "—" }}</td><td>{{ e.institution_name or "—" }}</td><td class="text-end">{{ e.start_year or "—" }}</td><td class="text-end">{{ e.end_year or "—" }}</td><td>{{ label(e.scholarship_status) }}</td><td>{{ e.agency or "—" }}</td></tr>{% else %}<tr><td colspan="8" class="text-body-secondary">Nenhuma formação no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
+</section>
+{% endblock %}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import sqlite3
 from datetime import date, timedelta
 
 import pytest
@@ -457,12 +458,10 @@ def test_roles_unknown_conflicting_or_other_category_ac02_18(data_dir):
 
 
 def test_all_education_categories_ac02_19(data_dir):
-    tags = [
-        "ENSINO-FUNDAMENTAL-PRIMEIRO-GRAU",
-        "ENSINO-MEDIO-SEGUNDO-GRAU",
-        "CURSO-TECNICO-PROFISSIONALIZANTE",
+    """AC02-19 revisado pelo INC-04 §6: só categorias elegíveis entram nas análises; as demais
+    permanecem importadas (diagnóstico bruto) sem aparecer nas telas acadêmicas."""
+    eligible = [
         "GRADUACAO",
-        "APERFEICOAMENTO",
         "ESPECIALIZACAO",
         "MESTRADO",
         "MESTRADO-PROFISSIONALIZANTE",
@@ -471,8 +470,14 @@ def test_all_education_categories_ac02_19(data_dir):
         "LIVRE-DOCENCIA",
         "RESIDENCIA-MEDICA",
     ]
-    edus = [Edu(t, "Curso", start="2000", end="2001") for t in tags]
-    edus.append(Edu("FORMACAO-SINTETICA-ADICIONAL", "Curso X", start="2002"))
+    excluded = [
+        "ENSINO-FUNDAMENTAL-PRIMEIRO-GRAU",
+        "ENSINO-MEDIO-SEGUNDO-GRAU",
+        "CURSO-TECNICO-PROFISSIONALIZANTE",
+        "APERFEICOAMENTO",
+        "FORMACAO-SINTETICA-ADICIONAL",
+    ]
+    edus = [Edu(t, "Curso", start="2000", end="2001") for t in eligible + excluded]
     edus.append(Edu("GRADUACAO", "Outro curso", status="INCOMPLETO", start="2003"))
     edus.append(Edu("GRADUACAO", "Terceiro", status=None, start="2004"))
     write_inc02_dataset(
@@ -481,17 +486,23 @@ def test_all_education_categories_ac02_19(data_dir):
         normative_students()[:1],
         [Cv(T1, T1_NAME, educations=edus)],
     )
-    model = model_for(imported(data_dir))
+    db = imported(data_dir)
+    model = model_for(db)
     view = indicators.education_view(model, filters(model))
     matrix = {r["category"]: r for r in view["matrix"]}
-    for t in tags:
+    for t in eligible:
         assert matrix[t]["occurrences"] >= 1, t
-    assert matrix["OUTROS"]["occurrences"] == 1
-    assert matrix["OUTROS"]["originals"] == ["FORMACAO-SINTETICA-ADICIONAL"]
+    for t in excluded:
+        assert t not in matrix, t
     assert matrix["GRADUACAO"]["occurrences"] == 3 and matrix["GRADUACAO"]["persons"] == 1
     assert (matrix["GRADUACAO"]["INCOMPLETO"], matrix["GRADUACAO"]["EM_ANDAMENTO"]) == (1, 0)
     assert matrix["GRADUACAO"]["AUSENTE"] == 1
-    assert view["total"] == len(edus)
+    assert view["total"] == len(edus) - len(excluded)
+    # Importação preserva todos os registros (nada é descartado na carga).
+    with sqlite3.connect(db.database_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM academic_education").fetchone()[0] == len(edus)
+    # Categoria excluída não é opção de filtro.
+    assert "form_categoria" in filters(model, form_categoria="APERFEICOAMENTO").errors
 
 
 # --- AC02-20 / AC02-21 ------------------------------------------------------------------------

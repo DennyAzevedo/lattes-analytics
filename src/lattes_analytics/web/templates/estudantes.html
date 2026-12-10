@@ -1,13 +1,14 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import person_link, update_cell %}
+{% from "_ui.html" import person_link, update_cell, paged %}
 {% block page %}
-<p class="small">{{ rows | length }} estudante(s) no recorte. Com filtros de vínculo, aparecem somente estudantes com ao menos um vínculo que satisfaz todos os filtros simultaneamente.</p>
+<p class="small">{{ rows | length | num }} estudante(s) no recorte. Com filtros de vínculo, aparecem somente estudantes com ao menos um vínculo que satisfaz todos os filtros simultaneamente.</p>
+{% set pg = paginate(rows, "estudantes") %}{% call paged(pg) %}
 <div class="table-responsive">
 <table class="table table-sm table-striped align-middle">
   <caption>Estudantes (ordem alfabética).</caption>
   <thead><tr><th scope="col">Nome</th><th scope="col">ID Lattes</th><th scope="col">Atualização do currículo</th><th scope="col" class="text-end">Vínculos no recorte</th><th scope="col">Níveis</th><th scope="col">Situação curricular</th></tr></thead>
   <tbody>
-  {% for r in rows %}
+  {% for r in pg.items %}
     <tr><td>{{ person_link(r.person, 'discente') }}</td><td>{{ r.person.lattes_id or "inválido/ausente" }}</td><td>{{ update_cell(r) }}</td>
       <td class="text-end">{{ r.enrollments | length }}</td>
       <td>{% for l in r.levels %}{{ label(l, "level") }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
@@ -18,4 +19,5 @@
   </tbody>
 </table>
 </div>
+{% endcall %}
 {% endblock %}

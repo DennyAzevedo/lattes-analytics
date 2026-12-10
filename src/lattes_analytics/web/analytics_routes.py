@@ -1,5 +1,5 @@
-"""Rotas do INC-02/03: painel, perfis, orientações, formação, qualidade, produção,
-colaboração e projetos.
+"""Rotas do INC-02 a INC-04: painel, perfis, orientações, formação, qualidade, produção,
+colaboração, projetos, atuação profissional, eventos, internacionalização e bolsas.
 
 Somente leitura. Parâmetros são validados em `parse_filters`; regras ficam em `analytics/`.
 """
@@ -15,26 +15,31 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from lattes_analytics import __version__
-from lattes_analytics.analytics import indicators, research
-from lattes_analytics.analytics.filters import NO_YEAR, Filters, parse_filters
+from lattes_analytics.analytics import indicators, research, trajectory
+from lattes_analytics.analytics.career import JOB_SITUATIONS, is_foreign
+from lattes_analytics.analytics.filters import (
+    INTERNATIONAL_NATURES,
+    NO_YEAR,
+    Filters,
+    known_countries,
+    parse_filters,
+)
 from lattes_analytics.analytics.model import (
     EDUCATION_CATEGORIES,
     EDUCATION_STATUSES,
     LEVELS,
-    OTHER_EDUCATION,
+    SCHOLARSHIP_STATUSES,
     SITUATIONS,
     UPDATE_BANDS,
     Model,
 )
 from lattes_analytics.analytics.service import analytics_context, get_model
 from lattes_analytics.database.connection import SCHEMA_VERSION, read_connection
-from lattes_analytics.ingestion.xml_parser import SUPERVISION_GROUPS
-from lattes_analytics.web.labels import label
+from lattes_analytics.ingestion.xml_parser import EVENT_PARTICIPATION_TAGS, SUPERVISION_GROUPS
 from lattes_analytics.web.routes import templates
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-templates.env.globals["label"] = label
 
 Builder = Callable[[Model, Filters, sqlite3.Connection], dict[str, Any]]
 
@@ -49,7 +54,7 @@ def _options(model: Model) -> dict[str, Any]:
         "faculty": sorted(
             (p for p in model.persons.values() if p.is_faculty), key=lambda p: p.sort_key
         ),
-        "education_categories": (*EDUCATION_CATEGORIES, OTHER_EDUCATION),
+        "education_categories": EDUCATION_CATEGORIES,
         "education_statuses": EDUCATION_STATUSES,
         "supervision_groups": SUPERVISION_GROUPS,
         "production_groups": research.GROUPS,
@@ -58,6 +63,16 @@ def _options(model: Model) -> dict[str, Any]:
         ),
         "project_natures": sorted({p.nature for p in model.projects.projects if p.nature}),
         "project_situations": sorted({p.situation for p in model.projects.projects}),
+        "institutions": sorted(
+            {j.institution for j in model.career.jobs if j.institution}, key=str.casefold
+        ),
+        "job_kinds": sorted({j.kind for j in model.career.jobs}),
+        "job_situations": JOB_SITUATIONS,
+        "event_categories": EVENT_PARTICIPATION_TAGS,
+        "international_natures": INTERNATIONAL_NATURES,
+        # Brasil e "não informado" primeiro; estrangeiros em ordem alfabética.
+        "countries": sorted(known_countries(model), key=lambda c: (is_foreign(c), c.casefold())),
+        "scholarship_statuses": SCHOLARSHIP_STATUSES,
     }
 
 
@@ -142,7 +157,11 @@ def _profile(request: Request, raw_id: str, kind: str) -> Response:
         profile = fn(model, pid)
         if profile is None:
             return {"profile": None, "_status": 404}
-        return {"profile": profile, "research": research.person_research(model, pid)}
+        return {
+            "profile": profile,
+            "research": research.person_research(model, pid),
+            "trajectory": trajectory.person_trajectory(model, pid),
+        }
 
     template = "docente.html" if kind == "docente" else "estudante.html"
     return _render(request, template, build, ("referencia",), title="Perfil")
@@ -240,6 +259,7 @@ def collaboration_page(request: Request) -> Response:
             "perfil",
             "colab_tipo",
             "min_obras",
+            "matriz",
             "prod_grupo",
             "prod_categoria",
             "periodo",
@@ -264,4 +284,51 @@ def projects_page(request: Request) -> Response:
             *_ENROLLMENT_FIELDS,
         ),
         title="Projetos e financiamento",
+    )
+
+
+# --- INC-04 -----------------------------------------------------------------------------------
+
+
+@router.get("/atuacao")
+def career_page(request: Request) -> Response:
+    return _render(
+        request,
+        "atuacao.html",
+        lambda m, f, _c: {"view": trajectory.career_view(m, f)},
+        ("q", "perfil", "instituicao", "vinc_tipo", "vinc_situacao", "periodo", "referencia"),
+        title="Atuação profissional",
+    )
+
+
+@router.get("/eventos")
+def events_page(request: Request) -> Response:
+    return _render(
+        request,
+        "eventos.html",
+        lambda m, f, _c: {"view": trajectory.events_view(m, f)},
+        ("q", "perfil", "evt_categoria", "evt_forma", "pais", "periodo"),
+        title="Participação e organização de eventos",
+    )
+
+
+@router.get("/internacionalizacao")
+def international_page(request: Request) -> Response:
+    return _render(
+        request,
+        "internacionalizacao.html",
+        lambda m, f, _c: {"view": trajectory.international_view(m, f)},
+        ("q", "perfil", "intl_natureza", "pais", "periodo"),
+        title="Internacionalização",
+    )
+
+
+@router.get("/bolsas")
+def scholarships_page(request: Request) -> Response:
+    return _render(
+        request,
+        "bolsas.html",
+        lambda m, f, _c: {"view": trajectory.scholarship_view(m, f)},
+        ("q", "perfil", "form_categoria", "bolsa", "periodo"),
+        title="Bolsas acadêmicas",
     )

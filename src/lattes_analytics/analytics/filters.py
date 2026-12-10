@@ -10,16 +10,22 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import urlencode
 
+from lattes_analytics.analytics.career import (
+    COUNTRY_NOT_INFORMED,
+    EVENT_FORMS,
+    JOB_SITUATIONS,
+    country_key,
+)
 from lattes_analytics.analytics.model import (
     EDUCATION_CATEGORIES,
     EDUCATION_STATUSES,
     LEVELS,
-    OTHER_EDUCATION,
+    SCHOLARSHIP_STATUSES,
     SITUATIONS,
     UPDATE_BANDS,
     Model,
 )
-from lattes_analytics.ingestion.xml_parser import SUPERVISION_GROUPS
+from lattes_analytics.ingestion.xml_parser import EVENT_PARTICIPATION_TAGS, SUPERVISION_GROUPS
 
 PROFILES = ("todos", "docente", "discente")
 PRODUCTION_GROUPS = ("bibliographic", "technical", "artistic")
@@ -29,6 +35,17 @@ MAX_MIN_WORKS = 999
 NO_YEAR = "sem-ano"
 SUPERVISION_SITUATIONS = ("CONCLUIDA", "EM_ANDAMENTO")
 MAX_QUERY = 80
+MATRIX_SIZES = ("10", "15", "20")
+DEFAULT_MATRIX = 15
+# Naturezas de atividade para internacionalização (INC-04 §4).
+INTERNATIONAL_NATURES = (
+    "FORMACAO",
+    "ATUACAO",
+    "EVENTO_PARTICIPACAO",
+    "EVENTO_ORGANIZACAO",
+    "PRODUCAO",
+    "PROJETO",
+)
 
 
 @dataclass(frozen=True)
@@ -55,6 +72,16 @@ class Filters:
     proj_natureza: str | None = None
     proj_situacao: str | None = None
     financiamento: str | None = None
+    # INC-04
+    instituicao: str | None = None
+    vinc_tipo: str | None = None
+    vinc_situacao: str | None = None
+    evt_categoria: str | None = None
+    evt_forma: str | None = None
+    pais: str | None = None
+    intl_natureza: str | None = None
+    bolsa: str | None = None
+    matriz: int = DEFAULT_MATRIX
     errors: tuple[str, ...] = field(default_factory=tuple)
 
     @property
@@ -99,9 +126,29 @@ class Filters:
             "proj_natureza": self.proj_natureza,
             "proj_situacao": self.proj_situacao,
             "financiamento": self.financiamento,
+            "instituicao": self.instituicao,
+            "vinc_tipo": self.vinc_tipo,
+            "vinc_situacao": self.vinc_situacao,
+            "evt_categoria": self.evt_categoria,
+            "evt_forma": self.evt_forma,
+            "pais": self.pais,
+            "intl_natureza": self.intl_natureza,
+            "bolsa": self.bolsa,
+            "matriz": None if self.matriz == DEFAULT_MATRIX else self.matriz,
         }
         values.update(changes)
         return urlencode({k: v for k, v in values.items() if v not in (None, "")})
+
+
+def known_countries(model: Model) -> set[str]:
+    """Países presentes nas fontes (chaves de country_key), para validar o filtro."""
+    found = set(model.career.countries) | {COUNTRY_NOT_INFORMED}
+    found |= {country_key(e.institution_country) for e in model.academic_educations}
+    found |= {country_key(o.country) for o in model.production.occurrences}
+    for r in model.projects.records:
+        found.add(country_key(r.institution_country))
+        found |= {country_key(fu.country) for fu in r.funders}
+    return found
 
 
 def _choice(params: Mapping[str, str], key: str, allowed: tuple[str, ...], errors: list[str]):
@@ -177,11 +224,15 @@ def parse_filters(params: Mapping[str, str], model: Model | None) -> Filters:
             min_obras = int(min_raw)
         else:
             errors.append("min_obras")
-    categories = natures = situations = None
+    categories = natures = situations = institutions = kinds = countries = None
     if model is not None:
         categories = {o.category for o in model.production.occurrences}
         natures = {p.nature for p in model.projects.projects if p.nature}
         situations = {p.situation for p in model.projects.projects}
+        institutions = {j.institution for j in model.career.jobs if j.institution}
+        kinds = {j.kind for j in model.career.jobs}
+        countries = known_countries(model)
+    matriz = _choice(params, "matriz", MATRIX_SIZES, errors)
     return Filters(
         perfil=perfil,
         ano=ano,
@@ -190,9 +241,7 @@ def parse_filters(params: Mapping[str, str], model: Model | None) -> Filters:
         orientador=orientador,
         atualizacao=_choice(params, "atualizacao", UPDATE_BANDS, errors),
         q=q,
-        form_categoria=_choice(
-            params, "form_categoria", (*EDUCATION_CATEGORIES, OTHER_EDUCATION), errors
-        ),
+        form_categoria=_choice(params, "form_categoria", EDUCATION_CATEGORIES, errors),
         form_status=_choice(params, "form_status", EDUCATION_STATUSES, errors),
         ori_categoria=_choice(params, "ori_categoria", SUPERVISION_GROUPS, errors),
         ori_situacao=_choice(params, "ori_situacao", SUPERVISION_SITUATIONS, errors),
@@ -206,5 +255,14 @@ def parse_filters(params: Mapping[str, str], model: Model | None) -> Filters:
         proj_natureza=_known(params, "proj_natureza", natures, errors),
         proj_situacao=_known(params, "proj_situacao", situations, errors),
         financiamento=_choice(params, "financiamento", FUNDING, errors),
+        instituicao=_known(params, "instituicao", institutions, errors),
+        vinc_tipo=_known(params, "vinc_tipo", kinds, errors),
+        vinc_situacao=_choice(params, "vinc_situacao", JOB_SITUATIONS, errors),
+        evt_categoria=_choice(params, "evt_categoria", EVENT_PARTICIPATION_TAGS, errors),
+        evt_forma=_choice(params, "evt_forma", EVENT_FORMS, errors),
+        pais=_known(params, "pais", countries, errors),
+        intl_natureza=_choice(params, "intl_natureza", INTERNATIONAL_NATURES, errors),
+        bolsa=_choice(params, "bolsa", SCHOLARSHIP_STATUSES, errors),
+        matriz=int(matriz) if matriz else DEFAULT_MATRIX,
         errors=tuple(errors),
     )

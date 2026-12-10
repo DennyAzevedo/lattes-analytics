@@ -91,6 +91,7 @@ class Occurrence:
     qualis_context: str | None
     authors: list[Author] = field(default_factory=list)
     doi_conflict: bool = False
+    country: str | None = None  # INC-04: país de publicação declarado (não indica coautoria)
 
     @property
     def confirmed(self) -> set[int]:
@@ -441,6 +442,7 @@ def load_occurrences(conn: sqlite3.Connection) -> list[Occurrence]:
             qualis_raw=r["qualis_raw"],
             qualis_context=r["qualis_context"],
             authors=authors.get(r["id"], []),
+            country=r["country"],
         )
         for r in conn.execute(
             "SELECT p.*, s.researcher_id AS owner_id, s.xml_ref, c.file_name "

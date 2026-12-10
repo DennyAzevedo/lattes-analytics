@@ -1,4 +1,4 @@
-# Operação — INC-01 (ingestão), INC-02 (visão geral e perfis) e INC-03 (produção)
+# Operação — INC-01 (ingestão), INC-02 (visão geral e perfis), INC-03 (produção) e INC-04 (trajetória)
 
 Requisito na máquina de destino: Docker com Compose. Python, uv e Node **não** são necessários no host.
 
@@ -26,7 +26,7 @@ servidores DNS IPv6 inalcançáveis. Contorno sem alterar a configuração do Do
 
 ```bash
 docker build --network host --target runtime \
-  --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) -t lattes-claude-app:0.3.0 .
+  --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) -t lattes-claude-app:0.4.0 .
 docker compose up -d --no-build
 ```
 
@@ -153,15 +153,22 @@ local, em `environment`).
 | `/formacao` | Formação acadêmica por categoria/situação/instituição/curso/ano (BF-05) |
 | `/qualidade` | Atualização, CSV × XML, U+FFFD e arquivos (BF-06) |
 | `/producao` | INC-03: registros brutos × obras únicas, categorias, evolução anual, por docente/discente/nível/turma, relação com o ingresso, Qualis |
-| `/colaboracao` | INC-03: pares de coautoria interna, tipos, matriz, rede SVG e candidatos nominais |
-| `/projetos` | INC-03: projetos únicos, natureza, situação, início, financiadores, participantes e papéis |
+| `/colaboracao` | INC-03/04: pares de coautoria interna, distribuição por perfil, matriz (heatmap, 10/15/20 pesquisadores), ranking e candidatos nominais |
+| `/projetos` | INC-03: projetos únicos, natureza, situação, início, financiadores (`#financiamento`), participantes e papéis |
+| `/atuacao` | INC-04: vínculos profissionais, tipos, situação, instituições, atividades associadas |
+| `/eventos` | INC-04: participação × organização de eventos por categoria, ano, perfil, país e pessoa |
+| `/internacionalizacao` | INC-04: atividades com país declarado por natureza, países, instituições estrangeiras |
+| `/bolsas` | INC-04: bolsas declaradas nas formações (com, sem, não informada), agências, nível, perfil, ano |
 
 `{id}` é o identificador interno da pessoa (não é ID Lattes nem CPF). Filtros são parâmetros GET;
-valores inválidos são ignorados e sinalizados. A metodologia está em `docs/METHODOLOGY.md`.
+valores inválidos são ignorados e sinalizados. Listagens extensas são paginadas no servidor
+(`p_<tabela>` = página, `n_<tabela>` = 10/25/50/100 registros; padrão 25, ou 10 nos perfis); os
+links preservam filtros e as demais tabelas. A metodologia está em `docs/METHODOLOGY.md`.
 
 ### Mudança de esquema
 
-O INC-03 usa o esquema SQLite versão 3 (DOI/Qualis em `publications`). Uma base publicada por
+O INC-04 usa o esquema SQLite versão 4 (país declarado da instituição em formação, atuação e
+projetos; indicador de período dos vínculos; tabela auxiliar `professional_tasks`). Uma base publicada por
 versão anterior continua servindo `/` e `/importacao/problemas`; as páginas analíticas pedem
 reimportação até que ela seja feita (`docker compose exec app lattes-analytics import`).
 

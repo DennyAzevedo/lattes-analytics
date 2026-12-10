@@ -9,7 +9,7 @@
   <caption>Formação por categoria e situação (ocorrências). Pessoas distintas por categoria não são aditivas.</caption>
   <thead><tr><th scope="col">Categoria</th><th scope="col" class="text-end">Ocorrências</th><th scope="col" class="text-end">Pessoas</th>
     {% for s in options.education_statuses %}<th scope="col" class="text-end">{{ label(s) }}</th>{% endfor %}</tr></thead>
-  <tbody>{% for r in view.matrix %}<tr><td>{{ label(r.category) }}{% if r.originals %} <span class="text-body-secondary">({{ r.originals | join(", ") }})</span>{% endif %}</td><td class="text-end">{{ r.occurrences }}</td><td class="text-end">{{ r.persons }}</td>
+  <tbody>{% for r in view.matrix %}<tr><td>{{ label(r.category) }}</td><td class="text-end">{{ r.occurrences }}</td><td class="text-end">{{ r.persons }}</td>
     {% for s in options.education_statuses %}<td class="text-end">{{ r[s] }}</td>{% endfor %}</tr>{% endfor %}</tbody>
 </table></div>
 <div class="row">
@@ -18,5 +18,6 @@
   <div class="col-lg-6">{{ bars("Por ANO DE INÍCIO.", view.by_start_year, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
   <div class="col-lg-6">{{ bars("Por ANO DE CONCLUSÃO.", view.by_end_year, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
 </div>
+<p class="small text-body-secondary">Universo analítico: formação de graduação em diante (graduação, especialização, MBA, residência médica, mestrado acadêmico e profissional, doutorado, pós-doutorado e livre-docência). Ensino fundamental e médio, cursos técnicos, aperfeiçoamento e demais formações não integram estas análises; contagens brutas de todas as categorias permanecem no diagnóstico de <a href="/">importação</a>. O Lattes não tem marcação própria para MBA (registrado como especialização) nem para doutorado profissional; a modalidade não é inferida do nome do curso.</p>
 <p class="small text-body-secondary">Desconhecido = campo ausente no XML; registros com campos ausentes não são excluídos. Situação não é inferida pelo ano.</p>
 {% endblock %}

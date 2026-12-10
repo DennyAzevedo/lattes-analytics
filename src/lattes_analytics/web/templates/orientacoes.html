@@ -1,5 +1,5 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars, supervision_table, relation_table, person_link %}
+{% from "_ui.html" import card, bars, supervision_table, relation_table, person_link, paged %}
 {% block page %}
 {% set o = view.occurrences %}{% set pr = view.pairs %}{% set rel = view.relations %}{% set mu = view.multiple_advisors %}
 <div class="alert alert-info small">Registros curriculares abrangem toda a carreira do titular e não equivalem a orientações no programa.
@@ -38,21 +38,21 @@
   </div>
   {{ bars("Relações por origem.", rel.by_origin, value_label="Relações") }}
   <p class="small">Estudantes com múltiplos docentes — institucional (CSV): <strong>{{ mu.institutional }}</strong>; curricular por ID: <strong>{{ mu.by_id }}</strong>; incluindo candidatos nominais: <strong>{{ mu.with_candidates }}</strong>. Estudantes com relação associada a vínculo: {{ rel.students }}.</p>
-  {{ relation_table("Relações associadas a vínculo (confirmadas) e suas evidências.", rel.rows) }}
+  {% set pg = paginate(rel.rows, "relacoes") %}{% call paged(pg) %}{{ relation_table("Relações associadas a vínculo (confirmadas) e suas evidências.", pg.items) }}{% endcall %}
 </section>
 
 <section class="mb-4" aria-labelledby="t-doc">
   <h2 id="t-doc" class="h5">Por docente</h2>
-  <div class="table-responsive"><table class="table table-sm small">
+  {% set pg = paginate(view.per_faculty, "docentes") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
     <caption>Orientandos institucionais (pessoas e vínculos no recorte), relações e ocorrências curriculares no recorte.</caption>
     <thead><tr><th scope="col">Docente</th><th scope="col" class="text-end">Orientandos (pessoas)</th><th scope="col" class="text-end">Vínculos</th><th scope="col" class="text-end">Relações</th><th scope="col" class="text-end">Ocorrências</th></tr></thead>
-    <tbody>{% for r in view.per_faculty %}<tr><td>{{ person_link(r.person, 'docente') }}</td><td class="text-end">{{ r.advisee_persons }}</td><td class="text-end">{{ r.advisee_enrollments }}</td><td class="text-end">{{ r.relations }}</td><td class="text-end">{{ r.occurrences }}</td></tr>{% endfor %}</tbody>
-  </table></div>
+    <tbody>{% for r in pg.items %}<tr><td>{{ person_link(r.person, 'docente') }}</td><td class="text-end">{{ r.advisee_persons | num }}</td><td class="text-end">{{ r.advisee_enrollments | num }}</td><td class="text-end">{{ r.relations | num }}</td><td class="text-end">{{ r.occurrences | num }}</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
 </section>
 
 <section class="mb-4" aria-labelledby="t-cand">
   <h2 id="t-cand" class="h5">Ocorrências não confirmadas ao vínculo ({{ view.not_confirmed_total }})</h2>
-  {% if view.not_confirmed_total > view.evidence_limit %}<p class="small">Exibindo as primeiras {{ view.evidence_limit }}.</p>{% endif %}
-  {{ supervision_table("Candidatos, ambiguidades, conflitos, externos por ID e não associados (currículos de docentes). Nome de terceiros fora da população não é exibido.", view.not_confirmed, show_owner=True) }}
+  {% set pg = paginate(view.not_confirmed, "nao_confirmadas") %}{% call paged(pg) %}{{ supervision_table("Candidatos, ambiguidades, conflitos, externos por ID e não associados (currículos de docentes). Nome de terceiros fora da população não é exibido.", pg.items, show_owner=True) }}{% endcall %}
 </section>
 {% endblock %}

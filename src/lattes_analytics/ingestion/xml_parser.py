@@ -3,6 +3,8 @@
 Somente campos necessários aos módulos previstos são extraídos. ISSN e ISBN não são lidos.
 DOI (INC-03) é preservado como valor original e normalizado apenas sintaticamente; Qualis só é
 registrado se existir atributo explícito na fonte. Valores ausentes ficam None; nada é inferido.
+INC-04: país de instituição somente quando o próprio currículo o declara (INFORMACAO-ADICIONAL-
+INSTITUICAO, por código local); atividades da atuação profissional preservadas por categoria.
 """
 
 from __future__ import annotations
@@ -225,6 +227,7 @@ class ParsedCurriculum:
     projects: list[Record] = field(default_factory=list)
     supervisions: list[Record] = field(default_factory=list)
     event_participations: list[Record] = field(default_factory=list)
+    professional_tasks: list[Record] = field(default_factory=list)
     replacement_char_count: int = 0
     ignored_supervision_children: int = 0
     section_counts: dict[str, int] = field(default_factory=dict)
@@ -304,7 +307,21 @@ def _count_replacement_chars(root: ET.Element) -> int:
 # --- Extração por seção ----------------------------------------------------------------------
 
 
-def _education(root: ET.Element) -> list[Record]:
+def _institution_countries(root: ET.Element) -> dict[str, str]:
+    """Código local da instituição -> país declarado no próprio currículo (nome ou sigla).
+
+    Nunca deduzido de nome, cidade ou domínio: sem declaração explícita, o país fica ausente.
+    """
+    countries: dict[str, str] = {}
+    for elem in root.iter("INFORMACAO-ADICIONAL-INSTITUICAO"):
+        code = _first(elem.attrib, "CODIGO-INSTITUICAO")
+        country = _first(elem.attrib, "NOME-PAIS-INSTITUICAO", "SIGLA-PAIS-INSTITUICAO")
+        if code and country:
+            countries.setdefault(code, country)
+    return countries
+
+
+def _education(root: ET.Element, countries: dict[str, str]) -> list[Record]:
     records: list[Record] = []
     for container in root.iter("FORMACAO-ACADEMICA-TITULACAO"):
         for ordinal, elem in enumerate(container, start=1):
@@ -315,6 +332,7 @@ def _education(root: ET.Element) -> list[Record]:
                     "level": elem.tag,
                     "institution_name": _first(a, "NOME-INSTITUICAO"),
                     "institution_code_local": _first(a, "CODIGO-INSTITUICAO"),
+                    "institution_country": countries.get(_first(a, "CODIGO-INSTITUICAO") or ""),
                     "course_name": _first(a, "NOME-CURSO"),
                     "course_code": _first(a, "CODIGO-CURSO"),
                     "start_year": to_int(a.get("ANO-DE-INICIO")),
@@ -337,21 +355,66 @@ def _education(root: ET.Element) -> list[Record]:
     return records
 
 
-def _professional_and_projects(root: ET.Element) -> tuple[list[Record], list[Record]]:
+def _is_task_container(tag: str) -> bool:
+    # Participação em projeto é tratada como projeto (INC-03), não como atividade.
+    return tag.startswith(("ATIVIDADES-", "OUTRAS-ATIVIDADES-")) and tag != (
+        "ATIVIDADES-DE-PARTICIPACAO-EM-PROJETO"
+    )
+
+
+def _tasks(atuacao: ET.Element, activity_ref: str) -> list[Record]:
+    """Atividades associadas à atuação (ensino, pesquisa, direção...): categoria = agrupador."""
+    records: list[Record] = []
+    for container in atuacao:
+        if not _is_task_container(container.tag):
+            continue
+        for ordinal, elem in enumerate(container, start=1):
+            a = elem.attrib
+            records.append(
+                {
+                    "activity_ref": activity_ref,
+                    "category": container.tag,
+                    "description": _first(
+                        a,
+                        "CARGO-OU-FUNCAO",
+                        "ATIVIDADE-DE-EXTENSAO-REALIZADA",
+                        "SERVICO-REALIZADO",
+                        "ATIVIDADE-REALIZADA",
+                        "ESPECIFICACAO",
+                        "TIPO-ENSINO",
+                    ),
+                    "unit": _first(a, "NOME-ORGAO", "NOME-UNIDADE"),
+                    "start_year": to_int(a.get("ANO-INICIO")),
+                    "end_year": to_int(a.get("ANO-FIM")),
+                    "period_flag": _first(a, "FLAG-PERIODO"),
+                    "xml_ref": f"{activity_ref}/{container.tag}/"
+                    + _ref(elem.tag, ordinal, clean(a.get("SEQUENCIA-ATIVIDADE"))),
+                }
+            )
+    return records
+
+
+def _professional_and_projects(
+    root: ET.Element, countries: dict[str, str]
+) -> tuple[list[Record], list[Record], list[Record]]:
     activities: list[Record] = []
     projects: list[Record] = []
+    tasks: list[Record] = []
     project_ordinal = 0
     for a_ord, atuacao in enumerate(root.iter("ATUACAO-PROFISSIONAL"), start=1):
         at = atuacao.attrib
         activity_ref = _ref("ATUACAO-PROFISSIONAL", a_ord, clean(at.get("SEQUENCIA-ATIVIDADE")))
         institution = _first(at, "NOME-INSTITUICAO")
         institution_code = _first(at, "CODIGO-INSTITUICAO")
+        country = countries.get(institution_code or "")
+        tasks.extend(_tasks(atuacao, activity_ref))
         for v_ord, vinculo in enumerate(atuacao.iter("VINCULOS"), start=1):
             v = vinculo.attrib
             activities.append(
                 {
                     "institution_name": institution,
                     "institution_code_local": institution_code,
+                    "institution_country": country,
                     "activity_ref": activity_ref,
                     "position": _first(v, "ENQUADRAMENTO-FUNCIONAL"),
                     "position_other": _first(v, "OUTRO-ENQUADRAMENTO-FUNCIONAL-INFORMADO"),
@@ -365,6 +428,8 @@ def _professional_and_projects(root: ET.Element) -> tuple[list[Record], list[Rec
                     "end_year": to_int(v.get("ANO-FIM")),
                     "end_month": to_int(v.get("MES-FIM")),
                     "other_info": _first(v, "OUTRAS-INFORMACOES"),
+                    # Indicador explícito de continuidade (ATUAL/ANTERIOR), se houver na fonte.
+                    "period_flag": _first(v, "FLAG-PERIODO"),
                     "xml_ref": f"{activity_ref}/"
                     + _ref("VINCULOS", v_ord, clean(v.get("SEQUENCIA-HISTORICO"))),
                 }
@@ -373,8 +438,14 @@ def _professional_and_projects(root: ET.Element) -> tuple[list[Record], list[Rec
             p = participation.attrib
             for project in participation.iter("PROJETO-DE-PESQUISA"):
                 project_ordinal += 1
-                projects.append(_project(project, p, institution, project_ordinal, activity_ref))
-    return activities, projects
+                record = _project(project, p, institution, project_ordinal, activity_ref)
+                record["institution_country"] = country
+                for funder in record["funders"]:
+                    funder["institution_country"] = countries.get(
+                        funder["institution_code_local"] or ""
+                    )
+                projects.append(record)
+    return activities, projects, tasks
 
 
 def _project(
@@ -697,15 +768,17 @@ def extract_curriculum(root: ET.Element) -> ParsedCurriculum:
     citation = (
         clean(general.get("NOME-EM-CITACOES-BIBLIOGRAFICAS")) if general is not None else None
     )
-    professional, projects = _professional_and_projects(root)
+    countries = _institution_countries(root)
+    professional, projects, tasks = _professional_and_projects(root, countries)
     supervisions, ignored = _supervisions(root)
     return ParsedCurriculum(
         lattes_id=lattes_id,
         updated_at=updated_at,
         updated_raw=updated_raw,
         citation_names=citation,
-        education=_education(root),
+        education=_education(root, countries),
         professional=professional,
+        professional_tasks=tasks,
         publications=_publications(root),
         projects=projects,
         supervisions=supervisions,

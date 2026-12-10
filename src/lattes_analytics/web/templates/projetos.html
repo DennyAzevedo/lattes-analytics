@@ -1,5 +1,5 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars, person_link, project_table %}
+{% from "_ui.html" import card, bars, person_link, project_table, paged %}
 {% block page %}
 {% set g = view.global %}{% set s = view.segment %}
 <div class="alert alert-info small">
@@ -36,8 +36,8 @@
   </div>
 </section>
 
-<section class="mb-4" aria-labelledby="t-fin">
-  <h2 id="t-fin" class="h5">Financiadores</h2>
+<section class="mb-4" aria-labelledby="t-fin" id="financiamento">
+  <h2 id="t-fin" class="h5">Financiamento e financiadores</h2>
   <div class="table-responsive"><table class="table table-sm small">
     <caption>Instituições financiadoras informadas (projetos únicos por instituição; um projeto pode ter várias).</caption>
     <thead><tr><th scope="col">Instituição</th><th scope="col">Natureza informada</th><th scope="col" class="text-end">Projetos</th></tr></thead>
@@ -53,18 +53,18 @@
   </div>
   <div class="row">
     {% for title, rows, kind in (("Por docente", view.faculty, "docente"), ("Por discente", view.students, "discente")) %}
-    <div class="col-lg-6"><div class="table-responsive"><table class="table table-sm small">
+    {% set pg = paginate(rows, "pessoas_" ~ kind) %}
+    <div class="col-lg-6">{% call paged(pg) %}<div class="table-responsive"><table class="table table-sm small">
       <caption>{{ title }}: projetos únicos (não aditivos entre pessoas).</caption>
       <thead><tr><th scope="col">Pessoa</th><th scope="col" class="text-end">Projetos</th><th scope="col" class="text-end">Com financiamento informado</th><th scope="col" class="text-end">Com discentes</th></tr></thead>
-      <tbody>{% for r in rows %}<tr><td>{{ person_link(r.person, kind) }}</td><td class="text-end">{{ r.count }}</td><td class="text-end">{{ r.funded }}</td><td class="text-end">{{ r.with_students }}</td></tr>{% else %}<tr><td colspan="4" class="text-body-secondary">Nenhum.</td></tr>{% endfor %}</tbody>
-    </table></div></div>
+      <tbody>{% for r in pg.items %}<tr><td>{{ person_link(r.person, kind) }}</td><td class="text-end">{{ r.count }}</td><td class="text-end">{{ r.funded }}</td><td class="text-end">{{ r.with_students }}</td></tr>{% else %}<tr><td colspan="4" class="text-body-secondary">Nenhum.</td></tr>{% endfor %}</tbody>
+    </table></div>{% endcall %}</div>
     {% endfor %}
   </div>
 </section>
 
 <section class="mb-4" aria-labelledby="t-lista">
-  <h2 id="t-lista" class="h5">Projetos únicos no recorte ({{ view.projects_total }})</h2>
-  {% if view.projects_total > view.limit %}<p class="small">Exibindo os primeiros {{ view.limit }}.</p>{% endif %}
-  {{ project_table("Projetos consolidados, financiadores informados e pesquisadores cadastrados confirmados.", view.projects) }}
+  <h2 id="t-lista" class="h5">Projetos únicos no recorte ({{ view.projects_total | num }})</h2>
+  {% set pg = paginate(view.projects, "projetos") %}{% call paged(pg) %}{{ project_table("Projetos consolidados, financiadores informados e pesquisadores cadastrados confirmados.", pg.items) }}{% endcall %}
 </section>
 {% endblock %}

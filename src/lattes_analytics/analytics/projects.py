@@ -42,6 +42,7 @@ class Funder:
     institution: str | None
     institution_key: str | None
     nature: str | None
+    country: str | None = None  # INC-04: país declarado da instituição financiadora
 
 
 @dataclass
@@ -61,6 +62,7 @@ class ProjectRecord:
     institution_key: str | None
     members: list[Member] = field(default_factory=list)
     funders: list[Funder] = field(default_factory=list)
+    institution_country: str | None = None  # INC-04: país declarado da instituição da atuação
 
     @property
     def confirmed(self) -> set[int]:
@@ -254,12 +256,18 @@ def load_records(conn: sqlite3.Connection) -> list[ProjectRecord]:
         )
     funders: dict[int, list[Funder]] = defaultdict(list)
     for r in conn.execute(
-        "SELECT f.project_id, f.funding_nature, i.name_original, i.name_normalized "
+        "SELECT f.project_id, f.funding_nature, f.institution_country, i.name_original, "
+        "i.name_normalized "
         "FROM project_funders f LEFT JOIN institutions i ON i.id = f.institution_id "
         "ORDER BY f.project_id, f.id"
     ):
         funders[r["project_id"]].append(
-            Funder(r["name_original"], r["name_normalized"] or None, r["funding_nature"])
+            Funder(
+                r["name_original"],
+                r["name_normalized"] or None,
+                r["funding_nature"],
+                r["institution_country"],
+            )
         )
     return [
         ProjectRecord(
@@ -278,9 +286,11 @@ def load_records(conn: sqlite3.Connection) -> list[ProjectRecord]:
             institution_key=r["institution_key"] or None,
             members=members.get(r["id"], []),
             funders=funders.get(r["id"], []),
+            institution_country=r["institution_country"],
         )
         for r in conn.execute(
-            "SELECT p.*, s.researcher_id AS owner_id, s.xml_ref, c.file_name, "
+            "SELECT p.*, s.researcher_id AS owner_id, s.xml_ref, s.institution_country, "
+            "c.file_name, "
             "i.name_original AS institution_name, i.name_normalized AS institution_key "
             "FROM projects p JOIN project_sources s ON s.project_id = p.id "
             "JOIN curricula c ON c.id = s.curriculum_id "

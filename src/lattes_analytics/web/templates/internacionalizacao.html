@@ -1,0 +1,58 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import card, bars, person_link, paged %}
+{% block page %}
+{% set c = view.cards %}
+<div class="alert alert-info small">
+  Somente evidências <strong>explícitas</strong>: país declarado no próprio currículo (instituição de formação, atuação ou projeto; país do evento; país de publicação).
+  País nunca é deduzido de nome de instituição, cidade, domínio, idioma ou nome de pessoa; sem declaração, a atividade fica em “País não informado”.
+  O país de publicação descreve o veículo e <strong>não</strong> comprova coautoria internacional. Indicadores são separados por natureza da atividade; ocorrências, pessoas e países são contados à parte.
+</div>
+<div class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3 mb-3">
+  {{ card("Ocorrências no recorte", c.records, "todas as naturezas") }}
+  {{ card("Com país estrangeiro", c.foreign, "ocorrências") }}
+  {{ card("País não informado", c.not_informed, "ocorrências") }}
+  {{ card("Países estrangeiros", c.countries, "distintos") }}
+  {{ card("Pessoas com atividade no exterior", c.persons, "de " ~ (c.population | num) ~ " no perfil") }}
+</div>
+
+<div class="table-responsive"><table class="table table-sm small">
+  <caption>Por natureza da atividade (ocorrências; uma ocorrência de projeto pode ter mais de um país).</caption>
+  <thead><tr><th scope="col">Natureza</th><th scope="col" class="text-end">Ocorrências</th><th scope="col" class="text-end">Exterior</th><th scope="col" class="text-end">Brasil</th><th scope="col" class="text-end">País não informado</th><th scope="col" class="text-end">Divergente</th><th scope="col" class="text-end">Pessoas (exterior)</th><th scope="col" class="text-end">Países estrangeiros</th></tr></thead>
+  <tbody>{% for r in view.natures %}<tr><td>{{ label(r.key) }}</td><td class="text-end">{{ r.count | num }}</td><td class="text-end">{{ r.foreign | num }}</td><td class="text-end">{{ r.brazil | num }}</td><td class="text-end">{{ r.not_informed | num }}</td><td class="text-end">{{ r.divergent | num }}</td><td class="text-end">{{ r.persons | num }}</td><td class="text-end">{{ r.countries | num }}</td></tr>{% endfor %}</tbody>
+</table></div>
+
+<div class="row">
+  <div class="col-lg-6">{{ bars("Atividades com país estrangeiro por natureza.", view.natures, value="foreign", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
+  <div class="col-lg-6">{{ bars("Ocorrências por país estrangeiro declarado.", view.by_country, columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
+</div>
+
+<section class="mb-4" aria-labelledby="t-paises">
+  <h2 id="t-paises" class="h5">Países por natureza da atividade</h2>
+  {% set pg = paginate(view.by_country, "paises") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
+    <caption>Ocorrências por país estrangeiro e natureza (não aditivas entre países quando uma atividade tem vários).</caption>
+    <thead><tr><th scope="col">País</th>{% for n in view.natures_order %}<th scope="col" class="text-end">{{ label(n) }}</th>{% endfor %}<th scope="col" class="text-end">Total</th><th scope="col" class="text-end">Pessoas</th></tr></thead>
+    <tbody>{% for r in pg.items %}<tr><td>{{ r.key }}</td>{% for n in view.natures_order %}<td class="text-end">{{ r[n] | num }}</td>{% endfor %}<td class="text-end">{{ r.count | num }}</td><td class="text-end">{{ r.persons | num }}</td></tr>{% else %}<tr><td colspan="{{ view.natures_order | length + 3 }}" class="text-body-secondary">Nenhum país estrangeiro declarado no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
+</section>
+
+<section class="mb-4" aria-labelledby="t-inst">
+  <h2 id="t-inst" class="h5">Instituições estrangeiras associadas às atividades</h2>
+  {% set pg = paginate(view.institutions, "instituicoes") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
+    <caption>Instituições com país estrangeiro declarado no currículo (formação, atuação e projetos).</caption>
+    <thead><tr><th scope="col">Instituição</th><th scope="col">País</th><th scope="col">Naturezas</th><th scope="col" class="text-end">Ocorrências</th><th scope="col" class="text-end">Pessoas</th></tr></thead>
+    <tbody>{% for r in pg.items %}<tr><td>{{ r.key }}</td><td>{{ r.country }}</td><td>{% for n in r.natures %}{{ label(n) }}{% if not loop.last %}; {% endif %}{% endfor %}</td><td class="text-end">{{ r.count | num }}</td><td class="text-end">{{ r.persons | num }}</td></tr>{% else %}<tr><td colspan="5" class="text-body-secondary">Nenhuma instituição estrangeira declarada no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
+</section>
+
+<section class="mb-4" aria-labelledby="t-pessoas">
+  <h2 id="t-pessoas" class="h5">Pessoas com atividade no exterior</h2>
+  {% set pg = paginate(view.persons, "pessoas") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
+    <caption>Ocorrências com país estrangeiro por pessoa.</caption>
+    <thead><tr><th scope="col">Pessoa</th><th scope="col" class="text-end">Ocorrências</th><th scope="col">Países</th><th scope="col">Naturezas</th></tr></thead>
+    <tbody>{% for r in pg.items %}<tr><td>{{ person_link(r.person, 'docente' if r.person.is_faculty else 'discente') }}</td><td class="text-end">{{ r.count | num }}</td><td>{{ r.countries | join(", ") }}</td><td>{% for n in r.natures %}{{ label(n) }}{% if not loop.last %}; {% endif %}{% endfor %}</td></tr>{% else %}<tr><td colspan="4" class="text-body-secondary">Nenhuma pessoa com atividade no exterior no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
+</section>
+{% endblock %}

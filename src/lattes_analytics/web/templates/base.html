@@ -9,25 +9,32 @@
 </head>
 <body>
   <a class="visually-hidden-focusable" href="#conteudo">Ir para o conteúdo</a>
-  <nav class="navbar navbar-expand-md navbar-dark bg-dark" aria-label="Navegação principal">
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark" aria-label="Navegação principal">
     <div class="container">
       <a class="navbar-brand" href="/">Lattes Analytics</a>
       <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav-principal" aria-controls="nav-principal" aria-expanded="false" aria-label="Alternar navegação">
         <span class="navbar-toggler-icon"></span>
       </button>
       <div class="collapse navbar-collapse" id="nav-principal">
+      {% set current = request.url.path %}
+      {% set menu = [
+        ("Pessoas", [("/docentes", "Docentes"), ("/estudantes", "Estudantes"), ("/orientacoes", "Orientações"), ("/formacao", "Formação acadêmica")]),
+        ("Produção", [("/producao", "Produção científica e técnica"), ("/colaboracao", "Colaboração acadêmica")]),
+        ("Projetos", [("/projetos", "Projetos de pesquisa"), ("/projetos#financiamento", "Financiamento")]),
+        ("Trajetória", [("/atuacao", "Atuação profissional"), ("/eventos", "Eventos"), ("/internacionalizacao", "Internacionalização"), ("/bolsas", "Bolsas")]),
+        ("Dados", [("/qualidade", "Atualização e cobertura"), ("/", "Importação"), ("/importacao/problemas", "Problemas de qualidade")]),
+      ] %}
       <ul class="navbar-nav me-auto">
-        <li class="nav-item"><a class="nav-link" href="/painel">Painel</a></li>
-        <li class="nav-item"><a class="nav-link" href="/docentes">Docentes</a></li>
-        <li class="nav-item"><a class="nav-link" href="/estudantes">Estudantes</a></li>
-        <li class="nav-item"><a class="nav-link" href="/orientacoes">Orientações</a></li>
-        <li class="nav-item"><a class="nav-link" href="/formacao">Formação</a></li>
-        <li class="nav-item"><a class="nav-link" href="/producao">Produção</a></li>
-        <li class="nav-item"><a class="nav-link" href="/colaboracao">Colaboração</a></li>
-        <li class="nav-item"><a class="nav-link" href="/projetos">Projetos</a></li>
-        <li class="nav-item"><a class="nav-link" href="/qualidade">Atualização e qualidade</a></li>
-        <li class="nav-item"><a class="nav-link" href="/">Importação e cobertura</a></li>
-        <li class="nav-item"><a class="nav-link" href="/importacao/problemas">Problemas de qualidade</a></li>
+        <li class="nav-item"><a class="nav-link text-nowrap{% if current == '/painel' %} active{% endif %}" href="/painel"{% if current == '/painel' %} aria-current="page"{% endif %}>Painel</a></li>
+        {% for group, links in menu %}
+        {% set active = current in links | map(attribute=0) | list %}
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle text-nowrap{% if active %} active{% endif %}" href="#" id="menu-{{ loop.index }}" role="button" data-bs-toggle="dropdown" aria-expanded="false">{{ group }}</a>
+          <ul class="dropdown-menu" aria-labelledby="menu-{{ loop.index }}">
+            {% for href, text in links %}<li><a class="dropdown-item" href="{{ href }}"{% if href == current %} aria-current="page"{% endif %}>{{ text }}</a></li>{% endfor %}
+          </ul>
+        </li>
+        {% endfor %}
       </ul>
       </div>
     </div>

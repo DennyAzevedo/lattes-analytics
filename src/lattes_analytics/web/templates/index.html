@@ -80,7 +80,7 @@
 
 <section aria-labelledby="brutas-titulo" class="mb-4">
   <h2 id="brutas-titulo" class="h5">Contagens brutas por categoria</h2>
-  <p class="small text-body-secondary">Ocorrências registradas nos XMLs importados. Uma mesma obra declarada em vários currículos conta várias vezes; a deduplicação é feita em incremento posterior.</p>
+  <p class="small text-body-secondary">Diagnóstico técnico: ocorrências brutas registradas nos XMLs importados, de todas as categorias (inclusive formações fora do universo analítico). Uma mesma obra declarada em vários currículos conta várias vezes aqui; obras únicas (deduplicadas) estão em <a href="/producao">Produção</a>.</p>
   <div class="row">
     <div class="col-lg-6">{{ count_table("Produções (aceitos separados de publicados).", raw.publications_by_category) }}</div>
     <div class="col-lg-6">

@@ -4,8 +4,15 @@ td.text-end { font-variant-numeric: tabular-nums; }
 svg.bar rect { fill: var(--bs-primary); }
 .w-40 { width: 40%; }
 .chart-table td:last-child { min-width: 6rem; }
-svg.collab-graph { width: 100%; max-width: 560px; height: auto; display: block; }
-svg.collab-graph line { stroke: var(--bs-secondary-color); stroke-opacity: 0.6; }
-svg.collab-graph circle.node-faculty { fill: var(--bs-primary); }
-svg.collab-graph circle.node-student { fill: var(--bs-success); }
-svg.collab-graph text { font-size: 10px; fill: var(--bs-body-color); }
+/* Heatmap de colaboração (INC-04): intensidade proporcional em 5 classes + legenda. */
+.heatmap td { min-width: 2.25rem; font-variant-numeric: tabular-nums; }
+.heatmap td.heat-0, .heat-legend.heat-0 { background-color: var(--bs-body-bg); color: var(--bs-secondary-color); }
+.heatmap td.heat-1, .heat-legend.heat-1 { background-color: rgba(13, 110, 253, 0.12); }
+.heatmap td.heat-2, .heat-legend.heat-2 { background-color: rgba(13, 110, 253, 0.3); }
+.heatmap td.heat-3, .heat-legend.heat-3 { background-color: rgba(13, 110, 253, 0.5); }
+.heatmap td.heat-4, .heat-legend.heat-4 { background-color: rgba(13, 110, 253, 0.72); color: #fff; }
+.heatmap td.heat-5, .heat-legend.heat-5 { background-color: rgba(13, 110, 253, 0.95); color: #fff; }
+.heatmap td.heat-na { background-color: var(--bs-secondary-bg); color: var(--bs-secondary-color); }
+.heatmap td[class^="heat-"] { --bs-table-bg-type: transparent; --bs-table-bg-state: transparent; }
+.heat-legend { display: inline-block; min-width: 2.5rem; padding: 0.1rem 0.4rem; text-align: center; border: 1px solid var(--bs-border-color); border-radius: 0.2rem; }
+.navbar .dropdown-menu { min-width: 14rem; }

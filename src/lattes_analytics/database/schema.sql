@@ -1,4 +1,4 @@
--- Lattes Analytics — esquema SQLite (versão 3, INC-03).
+-- Lattes Analytics — esquema SQLite (versão 4, INC-04).
 -- IDs Lattes e matrículas são TEXT. Desconhecido = NULL. Origem preservada em cada ocorrência.
 
 CREATE TABLE researchers (
@@ -73,6 +73,7 @@ CREATE TABLE academic_education (
     curriculum_id INTEGER NOT NULL REFERENCES curricula(id),
     institution_id INTEGER REFERENCES institutions(id),
     institution_code_local TEXT,
+    institution_country TEXT,        -- INC-04: país declarado no currículo para o código local
     level TEXT NOT NULL,
     course_name TEXT,
     course_code TEXT,
@@ -98,6 +99,7 @@ CREATE TABLE professional_activities (
     curriculum_id INTEGER NOT NULL REFERENCES curricula(id),
     institution_id INTEGER REFERENCES institutions(id),
     institution_code_local TEXT,
+    institution_country TEXT,        -- INC-04: país declarado no currículo para o código local
     activity_ref TEXT NOT NULL,
     position TEXT,
     position_other TEXT,
@@ -111,11 +113,29 @@ CREATE TABLE professional_activities (
     end_year INTEGER,
     end_month INTEGER,
     other_info TEXT,
+    period_flag TEXT,                -- INC-04: indicador explícito de continuidade (FLAG-PERIODO)
     xml_ref TEXT NOT NULL,
     UNIQUE (curriculum_id, xml_ref)
 );
 CREATE INDEX idx_professional_researcher ON professional_activities(researcher_id);
 CREATE INDEX idx_professional_institution ON professional_activities(institution_id);
+
+-- INC-04: atividades associadas à atuação profissional (ensino, pesquisa, direção...).
+CREATE TABLE professional_tasks (
+    id INTEGER PRIMARY KEY,
+    researcher_id INTEGER NOT NULL REFERENCES researchers(id),
+    curriculum_id INTEGER NOT NULL REFERENCES curricula(id),
+    activity_ref TEXT NOT NULL,      -- atuação (ATUACAO-PROFISSIONAL) de origem
+    category TEXT NOT NULL,          -- tag original do agrupador
+    description TEXT,
+    unit TEXT,
+    start_year INTEGER,
+    end_year INTEGER,
+    period_flag TEXT,
+    xml_ref TEXT NOT NULL,
+    UNIQUE (curriculum_id, xml_ref)
+);
+CREATE INDEX idx_professional_tasks_researcher ON professional_tasks(researcher_id);
 
 -- Uma linha por ocorrência bruta (registro curricular). A deduplicação do INC-03 é calculada
 -- na camada analítica sobre estas ocorrências, preservando todas as origens.
@@ -195,6 +215,7 @@ CREATE TABLE project_sources (
     curriculum_id INTEGER NOT NULL REFERENCES curricula(id),
     researcher_id INTEGER NOT NULL REFERENCES researchers(id),
     institution_id INTEGER REFERENCES institutions(id),
+    institution_country TEXT,        -- INC-04: país declarado da instituição da atuação
     participation_start_year INTEGER,
     participation_start_month INTEGER,
     participation_end_year INTEGER,
@@ -227,6 +248,7 @@ CREATE TABLE project_funders (
     project_id INTEGER NOT NULL REFERENCES projects(id),
     institution_id INTEGER REFERENCES institutions(id),
     institution_code_local TEXT,
+    institution_country TEXT,        -- INC-04: país declarado da instituição financiadora
     funding_nature TEXT,
     curriculum_id INTEGER NOT NULL REFERENCES curricula(id),
     xml_ref TEXT NOT NULL

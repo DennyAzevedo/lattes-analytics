@@ -1,72 +1,78 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars, person_link %}
+{% from "_ui.html" import card, bars, person_link, paged %}
 {% block page %}
 <div class="alert alert-info small">
   Colaboração = <strong>coautoria em obra única</strong> entre pesquisadores cadastrados confirmados (titular do registro ou coautor identificado por ID Lattes válido).
   Uma obra com três pesquisadores gera três pares, mas continua sendo uma obra. Orientações, instituições e projetos <strong>não</strong> geram coautoria.
-  Correspondências apenas nominais aparecem separadas como candidatas. O perfil filtra os dois membros do par; D = docente, E = discente (pessoas com os dois papéis podem estar em mais de um tipo).
+  Correspondências apenas nominais aparecem separadas como candidatas. O perfil filtra os dois membros do par; pessoas com os dois papéis podem estar em mais de um tipo.
 </div>
 
 <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
   {{ card("Obras únicas no recorte", view.works_in_scope) }}
-  {{ card("Obras com coautoria interna", view.shared_works, "nos pares exibidos") }}
+  {{ card("Obras com coautoria interna", view.shared_works, "obras únicas, sem repetição entre pares") }}
   {{ card("Pares de colaboração", view.pairs_total, "pessoas distintas, sem autorrelação") }}
   {{ card("Pares candidatos nominais", view.candidate_pairs, "não confirmados") }}
 </div>
-{{ bars("Pares e obras compartilhadas por tipo de colaboração (tipos podem se sobrepor).", view.by_type, columns=[("works", "Obras distintas")], value_label="Pares") }}
 
-<section class="mb-4" aria-labelledby="t-grafo">
-  <h2 id="t-grafo" class="h5">Rede de coautoria interna</h2>
-  {% set gr = view.graph %}
-  {% if gr.nodes %}
-  <p class="small">Até {{ gr.nodes | length }} pesquisadores com mais parceiros{% if gr.hidden %} ({{ gr.hidden }} ocultos; use os filtros para reduzir){% endif %}. Espessura da linha = obras compartilhadas. Azul = docente; verde = discente.</p>
-  <svg class="collab-graph" viewBox="0 0 {{ gr.size }} {{ gr.size }}" role="img" aria-labelledby="g-title">
-    <title id="g-title">Rede de coautoria entre pesquisadores cadastrados (os mesmos dados estão na tabela de pares).</title>
-    {% for e in gr.edges %}<line x1="{{ e.x1 }}" y1="{{ e.y1 }}" x2="{{ e.x2 }}" y2="{{ e.y2 }}" stroke-width="{{ e.width }}"><title>{{ e.title }}</title></line>{% endfor %}
-    {% for n in gr.nodes %}<g><circle cx="{{ n.x }}" cy="{{ n.y }}" r="{{ 5 + n.degree if n.degree < 10 else 15 }}" class="{{ 'node-faculty' if n.faculty else 'node-student' }}"><title>{{ n.person.name or "(sem nome)" }}: {{ n.degree }} parceiro(s)</title></circle>
-      <text x="{{ n.x }}" y="{{ n.y - 18 }}" text-anchor="middle">{{ (n.person.name or "?").split(" ")[0] }}</text></g>{% endfor %}
-  </svg>
+<section class="mb-4" aria-labelledby="t-tipos">
+  <h2 id="t-tipos" class="h5">Distribuição por perfil</h2>
+  {{ bars("Pares de colaboração por tipo (barras) e obras únicas compartilhadas por tipo. As obras não são somadas entre tipos: uma obra pode envolver pares de tipos diferentes.", view.by_type, columns=[("works", "Obras únicas compartilhadas")], value_label="Pares") }}
+</section>
+
+<section class="mb-4" aria-labelledby="t-matriz">
+  <h2 id="t-matriz" class="h5">Matriz de colaboração</h2>
+  {% if view.matrix %}
+  <p class="small">{% if view.matrix_subset %}<strong>Subconjunto:</strong> {{ view.matrix_people | length }} de {{ view.matrix_candidates | num }} pesquisadores com colaboração no recorte, selecionados por mais obras únicas compartilhadas (desempate: parceiros e nome).{% else %}Todos os {{ view.matrix_people | length }} pesquisadores com colaboração no recorte.{% endif %}
+    Cada célula = obras únicas compartilhadas pelo par; a diagonal (autorrelação) não se aplica. A tabela de pares abaixo traz todas as relações confirmadas.</p>
+  <div class="table-responsive"><table class="table table-sm table-bordered small text-center heatmap">
+    <caption>Matriz simétrica de coautoria (heatmap). Colunas numeradas correspondem às linhas.</caption>
+    <thead><tr><th scope="col" class="text-start">Pesquisador(a)</th>{% for p in view.matrix_people %}<th scope="col"><abbr title="{{ p.name or '(sem nome)' }}">{{ loop.index }}</abbr></th>{% endfor %}</tr></thead>
+    <tbody>{% for row in view.matrix %}<tr><th scope="row" class="text-start text-nowrap">{{ loop.index }}. {{ person_link(row.person, 'docente' if row.person.is_faculty else 'discente') }}</th>{% for c in row.cells %}{% if c is none %}<td class="heat-na" aria-label="não se aplica">—</td>{% else %}<td class="heat-{{ c.level }}" title="{{ c.pair }}: {{ c.value }}">{{ c.value }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="d-flex flex-wrap align-items-center gap-2 small mb-2" aria-label="Legenda da escala de cores">
+    <span>Escala (obras compartilhadas; máximo {{ view.heat_peak }}):</span>
+    <span class="heat-legend heat-0">0</span>
+    {% for l in view.heat_legend %}<span class="heat-legend heat-{{ l.level }}">{% if l.low == l.high %}{{ l.low }}{% else %}{{ l.low }}–{{ l.high }}{% endif %}</span>{% endfor %}
+  </div>
   {% else %}
   <p class="small text-body-secondary">Nenhum par de colaboração no recorte.</p>
   {% endif %}
 </section>
 
-<section class="mb-4" aria-labelledby="t-top">
-  <h2 id="t-top" class="h5">Pesquisadores com mais colaborações internas</h2>
-  <div class="table-responsive"><table class="table table-sm small">
-    <caption>Parceiros distintos e obras únicas compartilhadas (até 25).</caption>
-    <thead><tr><th scope="col">Pesquisador(a)</th><th scope="col" class="text-end">Parceiros</th><th scope="col" class="text-end">Obras compartilhadas</th></tr></thead>
-    <tbody>{% for r in view.top %}<tr><td>{{ person_link(r.person, 'docente' if r.person.is_faculty else 'discente') }}</td><td class="text-end">{{ r.partners }}</td><td class="text-end">{{ r.works }}</td></tr>{% else %}<tr><td colspan="3" class="text-body-secondary">Nenhum.</td></tr>{% endfor %}</tbody>
+<section class="mb-4" aria-labelledby="t-ranking">
+  <h2 id="t-ranking" class="h5">Ranking de colaboração</h2>
+  {{ bars("Os " ~ (view.ranking_chart | length) ~ " pesquisadores com mais parceiros internos distintos.", view.ranking_chart, columns=[("works", "Obras compartilhadas")], value_label="Parceiros") }}
+  {% set pg = paginate(view.ranking, "ranking") %}
+  {% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
+    <caption>Todos os pesquisadores com colaboração no recorte: parceiros internos distintos e obras únicas compartilhadas com ao menos um parceiro.</caption>
+    <thead><tr><th scope="col" class="text-end">#</th><th scope="col">Pesquisador(a)</th><th scope="col">Perfil</th><th scope="col" class="text-end">Parceiros</th><th scope="col" class="text-end">Obras compartilhadas</th></tr></thead>
+    <tbody>{% for r in pg.items %}<tr><td class="text-end">{{ pg.offset + loop.index }}</td><td>{{ person_link(r.person, 'docente' if r.person.is_faculty else 'discente') }}</td><td>{% for k in r.profiles %}{{ label(k) }}{% if not loop.last %}, {% endif %}{% endfor %}</td><td class="text-end">{{ r.partners | num }}</td><td class="text-end">{{ r.works | num }}</td></tr>{% else %}<tr><td colspan="5" class="text-body-secondary">Nenhum.</td></tr>{% endfor %}</tbody>
   </table></div>
+  {% endcall %}
 </section>
-
-{% if view.matrix %}
-<section class="mb-4" aria-labelledby="t-matriz">
-  <h2 id="t-matriz" class="h5">Matriz de colaboração</h2>
-  <div class="table-responsive"><table class="table table-sm table-bordered small text-center">
-    <caption>Obras únicas compartilhadas entre os {{ view.matrix_people | length }} pesquisadores com mais parceiros.</caption>
-    <thead><tr><th scope="col">Pesquisador(a)</th>{% for p in view.matrix_people %}<th scope="col" title="{{ p.name }}">{{ loop.index }}</th>{% endfor %}</tr></thead>
-    <tbody>{% for row in view.matrix %}<tr><th scope="row" class="text-start">{{ loop.index }}. {{ row.person.name or "(sem nome)" }}</th>{% for c in row.cells %}<td>{% if c is none %}—{% elif c %}<strong>{{ c }}</strong>{% else %}<span class="text-body-secondary">0</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
-  </table></div>
-</section>
-{% endif %}
 
 <section class="mb-4" aria-labelledby="t-pares">
-  <h2 id="t-pares" class="h5">Pares de colaboração ({{ view.pairs_total }})</h2>
-  {% if view.pairs_total > view.limit %}<p class="small">Exibindo os primeiros {{ view.limit }}.</p>{% endif %}
-  <div class="table-responsive"><table class="table table-sm small">
+  <h2 id="t-pares" class="h5">Pares de colaboração ({{ view.pairs_total | num }})</h2>
+  {% set pg = paginate(view.pairs, "pares") %}
+  {% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
     <caption>Cada par conta uma vez; obras = produções únicas compartilhadas.</caption>
     <thead><tr><th scope="col">Pesquisador(a)</th><th scope="col">Pesquisador(a)</th><th scope="col">Tipo</th><th scope="col" class="text-end">Obras</th></tr></thead>
-    <tbody>{% for r in view.pairs %}<tr><td>{{ person_link(r.a, 'docente' if r.a.is_faculty else 'discente') }}</td><td>{{ person_link(r.b, 'docente' if r.b.is_faculty else 'discente') }}</td><td>{% for t in r.types %}{{ label(t) }}{% if not loop.last %}; {% endif %}{% endfor %}</td><td class="text-end">{{ r.works }}</td></tr>{% else %}<tr><td colspan="4" class="text-body-secondary">Nenhum par no recorte.</td></tr>{% endfor %}</tbody>
+    <tbody>{% for r in pg.items %}<tr><td>{{ person_link(r.a, 'docente' if r.a.is_faculty else 'discente') }}</td><td>{{ person_link(r.b, 'docente' if r.b.is_faculty else 'discente') }}</td><td>{% for t in r.types %}{{ label(t) }}{% if not loop.last %}; {% endif %}{% endfor %}</td><td class="text-end">{{ r.works | num }}</td></tr>{% else %}<tr><td colspan="4" class="text-body-secondary">Nenhum par no recorte.</td></tr>{% endfor %}</tbody>
   </table></div>
+  {% endcall %}
 </section>
 
 <section class="mb-4" aria-labelledby="t-cand">
   <h2 id="t-cand" class="h5">Pares candidatos nominais (não confirmados)</h2>
+  {% set pg = paginate(view.candidate_rows, "candidatos") %}
+  {% call paged(pg) %}
   <div class="table-responsive"><table class="table table-sm small">
     <caption>Coautor declarado sem ID válido cujo nome corresponde a uma única pessoa cadastrada. Não entram nos totais acima.</caption>
     <thead><tr><th scope="col">Pesquisador(a)</th><th scope="col">Pesquisador(a)</th><th scope="col" class="text-end">Obras</th></tr></thead>
-    <tbody>{% for r in view.candidate_rows %}<tr><td>{{ r.a.name }}</td><td>{{ r.b.name }}</td><td class="text-end">{{ r.works }}</td></tr>{% else %}<tr><td colspan="3" class="text-body-secondary">Nenhum.</td></tr>{% endfor %}</tbody>
+    <tbody>{% for r in pg.items %}<tr><td>{{ r.a.name }}</td><td>{{ r.b.name }}</td><td class="text-end">{{ r.works | num }}</td></tr>{% else %}<tr><td colspan="3" class="text-body-secondary">Nenhum.</td></tr>{% endfor %}</tbody>
   </table></div>
+  {% endcall %}
 </section>
 {% endblock %}

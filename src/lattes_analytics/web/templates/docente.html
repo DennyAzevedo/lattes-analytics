@@ -1,24 +1,31 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import educations_table, supervision_table, relation_table, work_table, project_table, person_link %}
+{% from "_ui.html" import educations_table, supervision_table, relation_table, work_table, project_table, person_link, paged, job_table, event_table %}
 {% block heading %}{% if profile %}{{ profile.person.name or "(sem nome)" }} <span class="small text-body-secondary">docente</span>{% else %}Perfil não encontrado{% endif %}{% endblock %}
 {% block page %}
 {% if not profile %}<div class="alert alert-secondary">Docente não encontrado. <a href="/docentes">Voltar à lista</a>.</div>{% else %}
 {% include "_person_header.html" %}
 <h2 class="h5">Formação acadêmica</h2>
-{{ educations_table(profile.educations) }}
+<p class="small">Bolsas nas formações (registro curricular): com bolsa {{ trajectory.scholarships.COM_BOLSA }}; explicitamente sem bolsa {{ trajectory.scholarships.SEM_BOLSA }}; não informada {{ trajectory.scholarships.BOLSA_NAO_INFORMADA }}.</p>
+{% set pg = paginate(profile.educations, "formacao", PROFILE_PAGE) %}{% call paged(pg) %}{{ educations_table(pg.items) }}{% endcall %}
 <h2 class="h5">Orientandos institucionais (CSV)</h2>
 <p class="small">{{ profile.institutional_persons }} pessoa(s) distinta(s) em {{ profile.institutional | length }} vínculo(s).</p>
 <ul class="small">{% for r in profile.institutional %}<li>{{ person_link(r.student, 'discente') }} — {{ label(r.enrollment.level, "level") }}, {{ r.enrollment.course_name or "curso ?" }}, ingresso {{ r.enrollment.entry_year or "?" }} — {{ label(r.enrollment.situation) }}</li>{% else %}<li class="text-body-secondary">Nenhum.</li>{% endfor %}</ul>
-{{ relation_table("Relações lógicas docente–vínculo (cada par docente/vínculo conta uma vez).", profile.relations) }}
+{% set pg = paginate(profile.relations, "relacoes", PROFILE_PAGE) %}{% call paged(pg) %}{{ relation_table("Relações lógicas docente–vínculo (cada par docente/vínculo conta uma vez).", pg.items) }}{% endcall %}
 <h2 class="h5">Ocorrências de orientação no currículo (toda a carreira)</h2>
 <p class="small">{{ profile.occurrences_total }} ocorrência(s). {% for r in profile.occurrence_matrix %}{{ label(r.category) }}/{{ label(r.situation) }}: {{ r.count }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
-{{ supervision_table("Ocorrências associadas a vínculo institucional (confirmadas).", profile.confirmed) }}
-{{ supervision_table("Demais ocorrências: candidatas, ambíguas, externas e não associadas (seção separada; não entram em totais confirmados).", profile.others) }}
+{% set pg = paginate(profile.confirmed, "confirmadas", PROFILE_PAGE) %}{% call paged(pg) %}{{ supervision_table("Ocorrências associadas a vínculo institucional (confirmadas).", pg.items) }}{% endcall %}
+{% set pg = paginate(profile.others, "demais", PROFILE_PAGE) %}{% call paged(pg) %}{{ supervision_table("Demais ocorrências: candidatas, ambíguas, externas e não associadas (seção separada; não entram em totais confirmados).", pg.items) }}{% endcall %}
 <h2 class="h5">Produção (obras únicas)</h2>
 <p class="small">{{ research.works | length }} obra(s) única(s) com esta pessoa confirmada (titular ou coautoria por ID); {{ research.raw_own }} registro(s) bruto(s) no próprio currículo.
   {% for r in research.by_category %}{{ label(r.key) }}: {{ r.count }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
-{{ work_table("Produção curricular (toda a carreira).", research.works, temporal=False) }}
+{% set pg = paginate(research.works, "obras", PROFILE_PAGE) %}{% call paged(pg) %}{{ work_table("Produção curricular (toda a carreira).", pg.items, temporal=False) }}{% endcall %}
 <h2 class="h5">Projetos</h2>
-{{ project_table("Projetos únicos com esta pessoa confirmada (titular do registro ou integrante por ID).", research.projects, show_role=True) }}
+{% set pg = paginate(research.projects, "projetos", PROFILE_PAGE) %}{% call paged(pg) %}{{ project_table("Projetos únicos com esta pessoa confirmada (titular do registro ou integrante por ID).", pg.items, show_role=True) }}{% endcall %}
+<h2 class="h5">Trajetória profissional</h2>
+<p class="small">{{ trajectory.jobs | length }} vínculo(s) profissional(is) declarado(s), em ordem cronológica. Vínculo profissional não é vínculo acadêmico com o programa; “atual” só com indicador explícito na fonte.</p>
+{% set pg = paginate(trajectory.jobs, "trajetoria", PROFILE_PAGE) %}{% call paged(pg) %}{{ job_table("Trajetória cronológica resumida (registros curriculares).", pg.items) }}{% endcall %}
+<h2 class="h5">Eventos</h2>
+<p class="small">Participação: {{ trajectory.participations }}; organização: {{ trajectory.organizations }}; eventos distintos: {{ trajectory.distinct_events }}. Participação em evento não é publicação.</p>
+{% set pg = paginate(trajectory.events, "eventos", PROFILE_PAGE) %}{% call paged(pg) %}{{ event_table("Registros de participação e organização de eventos.", pg.items) }}{% endcall %}
 {% endif %}
 {% endblock %}

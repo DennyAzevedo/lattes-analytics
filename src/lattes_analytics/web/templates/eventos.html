@@ -1,0 +1,39 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import card, bars, person_link, paged, event_table %}
+{% block page %}
+{% set c = view.cards %}
+<div class="alert alert-info small">
+  Participação e organização de eventos são registros curriculares distintos e <strong>não</strong> são publicações científicas.
+  Trabalhos publicados em anais de eventos pertencem à <a href="/producao?prod_categoria=TRABALHO-EM-EVENTOS">produção</a> (obras únicas) e são mostrados aqui apenas como referência.
+  Eventos distintos só são consolidados quando nome, ano e local (país ou cidade) coincidem; sem esses dados, cada registro conta como um evento.
+</div>
+<div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
+  {{ card("Registros de participação", c.participations) }}
+  {{ card("Registros de organização", c.organizations) }}
+  {{ card("Eventos distintos", c.events, "consolidação conservadora") }}
+  {{ card("Pessoas distintas", c.persons, "de " ~ (c.population | num) ~ " no perfil") }}
+  {{ card("Sem ano", c.without_year, "fora do período filtrado" if c.excluded_without_year else "no recorte") }}
+  {{ card("Trabalhos em eventos (produção)", c.event_works, "obras únicas; não somadas aos registros acima") }}
+</div>
+<div class="row">
+  <div class="col-lg-6">{{ bars("Registros por categoria (eventos distintos e pessoas ao lado).", view.by_category, columns=[("events", "Eventos"), ("persons", "Pessoas")], value_label="Registros") }}</div>
+  <div class="col-lg-6">{{ bars("Registros por ano (participação e organização separadas).", view.by_year, columns=[("participations", "Participação"), ("organizations", "Organização")], value_label="Registros") }}</div>
+  <div class="col-lg-6">{{ bars("Por perfil acadêmico (pessoas com os dois papéis aparecem nos dois).", view.by_profile, columns=[("participations", "Participação"), ("organizations", "Organização"), ("persons", "Pessoas")], value_label="Registros") }}</div>
+  <div class="col-lg-6">{{ bars("Registros por país declarado do evento.", view.by_country, columns=[("persons", "Pessoas")], value_label="Registros") }}</div>
+</div>
+
+<section class="mb-4" aria-labelledby="t-pessoas">
+  <h2 id="t-pessoas" class="h5">Por pesquisador(a)</h2>
+  {% set pg = paginate(view.persons, "pessoas") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
+    <caption>Registros de participação e organização por pessoa.</caption>
+    <thead><tr><th scope="col">Pessoa</th><th scope="col" class="text-end">Registros</th><th scope="col" class="text-end">Participação</th><th scope="col" class="text-end">Organização</th><th scope="col" class="text-end">Eventos distintos</th></tr></thead>
+    <tbody>{% for r in pg.items %}<tr><td>{{ person_link(r.person, 'docente' if r.person.is_faculty else 'discente') }}</td><td class="text-end">{{ r.count | num }}</td><td class="text-end">{{ r.participations | num }}</td><td class="text-end">{{ r.organizations | num }}</td><td class="text-end">{{ r.events | num }}</td></tr>{% else %}<tr><td colspan="5" class="text-body-secondary">Nenhuma pessoa no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
+</section>
+
+<section class="mb-4" aria-labelledby="t-registros">
+  <h2 id="t-registros" class="h5">Registros no recorte</h2>
+  {% set pg = paginate(view.records, "eventos") %}{% call paged(pg) %}{{ event_table("Registros curriculares de participação e organização (mais recentes primeiro).", pg.items, show_person=True) }}{% endcall %}
+</section>
+{% endblock %}

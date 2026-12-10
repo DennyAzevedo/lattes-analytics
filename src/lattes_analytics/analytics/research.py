@@ -7,7 +7,6 @@ página. Obras únicas e registros brutos são sempre rotulados separadamente.
 
 from __future__ import annotations
 
-import math
 from collections import Counter, defaultdict
 from itertools import combinations
 from typing import Any
@@ -30,9 +29,7 @@ from lattes_analytics.analytics.production import (
 from lattes_analytics.analytics.projects import DIVERGENT, UNKNOWN_SITUATION, Project
 from lattes_analytics.ingestion.xml_parser import PRODUCTION_CATEGORIES
 
-LIST_LIMIT = 500
-MATRIX_SIZE = 12
-GRAPH_NODES = 40
+RANKING_CHART = 10
 
 # Relação temporal (pessoa) entre produção e o ingresso do discente.
 POSTERIOR = "POSTERIOR_AO_INGRESSO"
@@ -299,9 +296,8 @@ def production_view(model: Model, f: Filters) -> dict[str, Any]:
             for (q, ctx), n in sorted(qualis.items(), key=lambda kv: (-kv[1], kv[0]))
         ],
         "qualis_available": any(o.qualis_raw for o in prod.occurrences),
-        "works": [_work_row(model, w, pop) for w in listed[:LIST_LIMIT]],
+        "works": [_work_row(model, w, pop) for w in listed],
         "works_total": len(listed),
-        "limit": LIST_LIMIT,
         "temporal_classes": TEMPORAL_CLASSES,
     }
 
@@ -333,48 +329,25 @@ def collaboration_pairs(
     return pairs
 
 
-def _graph(model: Model, pairs: dict[tuple[int, int], set[int]]) -> dict[str, Any]:
-    degree: Counter[int] = Counter()
-    for a, b in pairs:
-        degree[a] += 1
-        degree[b] += 1
-    nodes = sorted(degree, key=lambda p: (-degree[p], model.persons[p].sort_key))[:GRAPH_NODES]
-    size, radius = 520, 200
-    pos = {}
-    for i, pid in enumerate(nodes):
-        angle = 2 * math.pi * i / max(len(nodes), 1) - math.pi / 2
-        pos[pid] = (
-            round(size / 2 + radius * math.cos(angle), 1),
-            round(size / 2 + radius * math.sin(angle), 1),
-        )
-    peak = max((len(v) for v in pairs.values()), default=1)
-    edges = [
-        {
-            "x1": pos[a][0],
-            "y1": pos[a][1],
-            "x2": pos[b][0],
-            "y2": pos[b][1],
-            "width": round(1 + 4 * len(v) / peak, 1),
-            "title": f"{model.persons[a].name or '?'} — {model.persons[b].name or '?'}: {len(v)}",
-        }
-        for (a, b), v in sorted(pairs.items())
-        if a in pos and b in pos
-    ]
-    return {
-        "size": size,
-        "nodes": [
-            {
-                "person": model.persons[pid],
-                "x": pos[pid][0],
-                "y": pos[pid][1],
-                "degree": degree[pid],
-                "faculty": model.persons[pid].is_faculty,
-            }
-            for pid in nodes
-        ],
-        "edges": edges,
-        "hidden": max(len(degree) - len(nodes), 0),
-    }
+HEAT_LEVELS = 5  # classes de intensidade da escala de cores do heatmap
+
+
+def _heat_level(value: int, peak: int) -> int:
+    """Classe 0..5 proporcional a valor/máximo (0 = sem colaboração)."""
+    if value <= 0 or peak <= 0:
+        return 0
+    return max(1, min(HEAT_LEVELS, -(-value * HEAT_LEVELS // peak)))
+
+
+def _heat_legend(peak: int) -> list[dict[str, Any]]:
+    """Faixas de valores de cada classe (para a legenda da escala)."""
+    rows = []
+    for level in range(1, HEAT_LEVELS + 1):
+        low = (level - 1) * peak // HEAT_LEVELS + 1
+        high = level * peak // HEAT_LEVELS
+        if low <= high:
+            rows.append({"level": level, "low": low, "high": high})
+    return rows
 
 
 def collaboration_view(model: Model, f: Filters) -> dict[str, Any]:
@@ -405,17 +378,49 @@ def collaboration_view(model: Model, f: Filters) -> dict[str, Any]:
         partners[b].add(a)
         shared[a] |= v
         shared[b] |= v
-    top = sorted(partners, key=lambda p: (-len(partners[p]), -len(shared[p]), persons[p].sort_key))
-    matrix_people = top[:MATRIX_SIZE]
+    # Seleção determinística: mais produções únicas compartilhadas, depois mais parceiros, nome.
+    top = sorted(partners, key=lambda p: (-len(shared[p]), -len(partners[p]), persons[p].sort_key))
+    matrix_people = top[: f.matriz]
+    cells = {
+        (a, b): len(pairs.get((min(a, b), max(a, b)), ()))
+        for a in matrix_people
+        for b in matrix_people
+        if a != b
+    }
+    peak = max(cells.values(), default=0)
     matrix = [
         {
             "person": persons[a],
             "cells": [
-                len(pairs.get((min(a, b), max(a, b)), ())) if a != b else None
+                None
+                if a == b
+                else {
+                    "value": cells[(a, b)],
+                    "level": _heat_level(cells[(a, b)], peak),
+                    "pair": f"{persons[a].name or '?'} / {persons[b].name or '?'}",
+                }
                 for b in matrix_people
             ],
         }
         for a in matrix_people
+    ]
+    ranking = [
+        {
+            "person": persons[p],
+            "partners": len(partners[p]),
+            "works": len(shared[p]),
+            "profiles": [
+                k
+                for k, flag in (
+                    ("docente", persons[p].is_faculty),
+                    ("discente", persons[p].is_student),
+                )
+                if flag
+            ],
+        }
+        for p in sorted(
+            partners, key=lambda p: (-len(partners[p]), -len(shared[p]), persons[p].sort_key)
+        )
     ]
     # Candidatos nominais: confirmado + candidato; nunca promovidos a pares confirmados.
     candidate_pairs: dict[tuple[int, int], set[int]] = defaultdict(set)
@@ -433,12 +438,17 @@ def collaboration_view(model: Model, f: Filters) -> dict[str, Any]:
         "shared_works": len(shared_works),
         "pairs_total": len(pairs),
         "by_type": by_type,
-        "top": [
-            {"person": persons[p], "partners": len(partners[p]), "works": len(shared[p])}
-            for p in top[:25]
+        "ranking": ranking,
+        "ranking_chart": [
+            {"key": r["person"].name or "(sem nome)", "count": r["partners"], "works": r["works"]}
+            for r in ranking[:RANKING_CHART]
         ],
         "matrix_people": [persons[p] for p in matrix_people],
         "matrix": matrix,
+        "matrix_subset": len(top) > len(matrix_people),
+        "matrix_candidates": len(top),
+        "heat_legend": _heat_legend(peak),
+        "heat_peak": peak,
         "pairs": [
             {
                 "a": persons[a],
@@ -453,14 +463,12 @@ def collaboration_view(model: Model, f: Filters) -> dict[str, Any]:
                     persons[kv[0][0]].sort_key,
                     persons[kv[0][1]].sort_key,
                 ),
-            )[:LIST_LIMIT]
+            )
         ],
-        "limit": LIST_LIMIT,
-        "graph": _graph(model, pairs),
         "candidate_pairs": len(candidate_pairs),
         "candidate_rows": [
             {"a": persons[a], "b": persons[b], "works": len(v)}
-            for (a, b), v in sorted(candidate_pairs.items())[:100]
+            for (a, b), v in sorted(candidate_pairs.items())
         ],
     }
 
@@ -586,10 +594,9 @@ def projects_view(model: Model, f: Filters) -> dict[str, Any]:
                 ),
                 "candidates": sorted((persons[x] for x in p.candidates), key=lambda x: x.sort_key),
             }
-            for p in listed[:LIST_LIMIT]
+            for p in listed
         ],
         "projects_total": len(listed),
-        "limit": LIST_LIMIT,
         "situations": (UNKNOWN_SITUATION, DIVERGENT),
     }
 

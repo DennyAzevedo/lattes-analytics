@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from functools import cached_property
 
+from lattes_analytics.analytics.career import Career, build_career
 from lattes_analytics.analytics.context import InstitutionConfig
 from lattes_analytics.analytics.production import Production, build_production
 from lattes_analytics.analytics.projects import Projects, build_projects
@@ -67,21 +68,29 @@ LEVEL_MODALITY = {
     "DOUTORADO_PROFISSIONAL": "PROFISSIONAL",
 }
 
+# INC-04 (§6): universo analítico de formação = graduação em diante, por lista explícita de tags.
+# MBA e doutorado profissional só são reconhecidos se a fonte trouxer tag própria (o Lattes
+# registra MBA como ESPECIALIZACAO); nada é inferido do nome do curso. As demais tags (ensino
+# fundamental/médio, técnico, aperfeiçoamento, desconhecidas) ficam fora das telas acadêmicas,
+# mas permanecem no banco e nos diagnósticos de importação.
 EDUCATION_CATEGORIES = (
-    "ENSINO-FUNDAMENTAL-PRIMEIRO-GRAU",
-    "ENSINO-MEDIO-SEGUNDO-GRAU",
-    "CURSO-TECNICO-PROFISSIONALIZANTE",
     "GRADUACAO",
-    "APERFEICOAMENTO",
     "ESPECIALIZACAO",
+    "MBA",
+    "RESIDENCIA-MEDICA",
     "MESTRADO",
     "MESTRADO-PROFISSIONALIZANTE",
     "DOUTORADO",
+    "DOUTORADO-PROFISSIONAL",
     "POS-DOUTORADO",
     "LIVRE-DOCENCIA",
-    "RESIDENCIA-MEDICA",
 )
-OTHER_EDUCATION = "OUTROS"
+OTHER_EDUCATION = "NAO_ELEGIVEL"
+# Bolsa declarada na formação (FLAG-BOLSA): SIM / NAO explícitos; ausência = não informada.
+SCHOLARSHIP_YES = "COM_BOLSA"
+SCHOLARSHIP_NO = "SEM_BOLSA"
+SCHOLARSHIP_UNKNOWN = "BOLSA_NAO_INFORMADA"
+SCHOLARSHIP_STATUSES = (SCHOLARSHIP_YES, SCHOLARSHIP_NO, SCHOLARSHIP_UNKNOWN)
 EDUCATION_STATUSES = ("CONCLUIDO", "EM_ANDAMENTO", "INCOMPLETO", "INTERROMPIDO", "OUTRO", "AUSENTE")
 _EDU_STATUS = {
     "concluido": "CONCLUIDO",
@@ -173,6 +182,20 @@ class Education:
     end_year: int | None
     status_raw: str | None
     status: str
+    institution_country: str | None = None
+    scholarship: int | None = None  # 1 / 0 / desconhecido
+    agency: str | None = None
+    xml_ref: str = ""
+
+    @property
+    def eligible(self) -> bool:
+        return self.category != OTHER_EDUCATION
+
+    @property
+    def scholarship_status(self) -> str:
+        if self.scholarship == 1:
+            return SCHOLARSHIP_YES
+        return SCHOLARSHIP_NO if self.scholarship == 0 else SCHOLARSHIP_UNKNOWN
 
 
 @dataclass
@@ -265,10 +288,16 @@ class Model:
     relations: dict[tuple[int, int], Relation]
     production: Production  # INC-03: obras únicas e ocorrências
     projects: Projects  # INC-03: projetos consolidados e registros
+    career: Career  # INC-04: atuação profissional e eventos
 
     @cached_property
     def enrollment_by_id(self) -> dict[int, Enrollment]:
         return {e.id: e for e in self.enrollments}
+
+    @cached_property
+    def academic_educations(self) -> list[Education]:
+        """Formações elegíveis (§6): única fonte para indicadores, filtros e perfis."""
+        return [e for e in self.educations if e.eligible]
 
 
 # --- Utilitários -----------------------------------------------------------------------------
@@ -392,6 +421,10 @@ def _load(conn: sqlite3.Connection) -> tuple[dict[int, Person], list[Enrollment]
             r["end_year"],
             r["status"],
             education_status(r["status"]),
+            r["institution_country"],
+            r["scholarship"],
+            r["agency"],
+            r["xml_ref"],
         )
         for r in conn.execute(
             "SELECT e.*, i.name_original AS institution_name FROM academic_education e "
@@ -684,4 +717,5 @@ def build_model(conn: sqlite3.Connection, config: InstitutionConfig, reference: 
         relations,
         build_production(conn, persons),
         build_projects(conn, persons),
+        build_career(conn),
     )

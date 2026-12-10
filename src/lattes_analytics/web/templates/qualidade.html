@@ -27,8 +27,8 @@
 <section class="mb-4" aria-labelledby="t-xml">
   <h2 id="t-xml" class="h5">Arquivos XML e vínculos</h2>
   <ul class="small">
-    {% for k, v in quality.xml_status.items() %}<li>{{ k }}: {{ v }}</li>{% endfor %}
-    <li>Vínculos sem orientador institucional associado: {{ quality.enrollments_without_advisor }} ({% for k, v in quality.advisor_status.items() %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %})</li>
+    {% for k, v in quality.xml_status.items() %}<li>{{ label(k) }}: {{ v | num }}</li>{% endfor %}
+    <li>Vínculos sem orientador institucional associado: {{ quality.enrollments_without_advisor }} ({% for k, v in quality.advisor_status.items() %}{{ label(k) }}: {{ v | num }}{% if not loop.last %}; {% endif %}{% endfor %})</li>
     <li>Vínculos indistinguíveis sinalizados: {{ quality.issues.get("indistinguishable_enrollment", 0) }}</li>
     <li>Orientações com aliases conflitantes: {{ quality.issues.get("supervision_field_conflict", 0) }}</li>
   </ul>

@@ -404,6 +404,8 @@ class Loader:
                 "professional_activities",
                 {**ids, "institution_id": self.institution(p["institution_name"]), **row},
             )
+        for task in cv.professional_tasks:
+            _insert(self.conn, "professional_tasks", {**ids, **task})
         for pub in cv.publications:
             fields = {k: v for k, v in pub.items() if k not in {"authors", "xml_ref", "sequence"}}
             pub_id = _insert(self.conn, "publications", fields)
@@ -458,6 +460,7 @@ class Loader:
                     **{
                         k: proj[k]
                         for k in (
+                            "institution_country",
                             "participation_start_year",
                             "participation_start_month",
                             "participation_end_year",
@@ -490,6 +493,7 @@ class Loader:
                         "project_id": project_id,
                         "institution_id": self.institution(funder["institution_name"]),
                         "institution_code_local": funder["institution_code_local"],
+                        "institution_country": funder["institution_country"],
                         "funding_nature": funder["funding_nature"],
                         "curriculum_id": curriculum_id,
                         "xml_ref": f"{proj['xml_ref']}/{funder['xml_ref']}",

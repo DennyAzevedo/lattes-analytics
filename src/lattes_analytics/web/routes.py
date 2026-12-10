@@ -17,12 +17,14 @@ from lattes_analytics.config import Settings
 from lattes_analytics.database.connection import SCHEMA_VERSION, read_connection
 from lattes_analytics.ingestion.importer import is_import_running, read_last_attempt, run_import
 from lattes_analytics.reporting.summary import collect_summary, latest_run
+from lattes_analytics.web.labels import format_number, label
+from lattes_analytics.web.pagination import PROFILE_PAGE_SIZE, page_for, paginate
 
 logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+templates.env.globals.update(label=label, paginate=paginate, PROFILE_PAGE=PROFILE_PAGE_SIZE)
+templates.env.filters["num"] = format_number
 router = APIRouter()
-
-ISSUES_PAGE_LIMIT = 500
 _ISSUES_COUNT_SQL = (
     "SELECT COUNT(*) FROM import_issues "
     "WHERE (? IS NULL OR severity = ?) AND (? IS NULL OR category = ?)"
@@ -31,7 +33,7 @@ _ISSUES_SQL = (
     "SELECT severity, category, source, reference, description FROM import_issues "
     "WHERE (? IS NULL OR severity = ?) AND (? IS NULL OR category = ?) "
     "ORDER BY CASE severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, category, id "
-    "LIMIT ?"
+    "LIMIT ? OFFSET ?"
 )
 _SEVERITIES = ("error", "warning", "info")
 STATUS_LABELS = {
@@ -117,14 +119,14 @@ def issues(
 ) -> Response:
     settings = _settings(request)
     severity = severidade if severidade in _SEVERITIES else None
-    rows: list[Any] = []
-    total = 0
+    page = page_for(request.query_params, "problemas", 0)
     categories: list[str] = []
     with read_connection(settings.database_path) as conn:
         if conn is not None:
             params = (severity, severity, categoria or None, categoria or None)
             total = conn.execute(_ISSUES_COUNT_SQL, params).fetchone()[0]
-            rows = conn.execute(_ISSUES_SQL, (*params, ISSUES_PAGE_LIMIT)).fetchall()
+            page = page_for(request.query_params, "problemas", total)
+            page.items = conn.execute(_ISSUES_SQL, (*params, page.per_page, page.offset)).fetchall()
             categories = [
                 r[0]
                 for r in conn.execute(
@@ -136,9 +138,7 @@ def issues(
         "issues.html",
         {
             "version": __version__,
-            "rows": rows,
-            "total": total,
-            "limit": ISSUES_PAGE_LIMIT,
+            "page": page,
             "severity": severity,
             "category": categoria,
             "categories": categories,

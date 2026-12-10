@@ -25,7 +25,6 @@ from lattes_analytics.analytics.model import (
     LINK_STATUSES,
     NAME_CANDIDATE,
     ORIGINS,
-    OTHER_EDUCATION,
     SITUATIONS,
     UPDATE_BANDS,
     Enrollment,
@@ -38,7 +37,6 @@ from lattes_analytics.analytics.model import (
 from lattes_analytics.ingestion.text import normalize_text
 from lattes_analytics.ingestion.xml_parser import SUPERVISION_GROUPS
 
-EVIDENCE_LIMIT = 500
 TOP_LIMIT = 25
 
 
@@ -325,7 +323,7 @@ def faculty_profile(model: Model, pid: int) -> dict[str, Any] | None:
     matrix = Counter((s.category_group, s.situation) for s in sups)
     return {
         **_person_summary(model, p),
-        "educations": [e for e in model.educations if e.researcher_id == pid],
+        "educations": [e for e in model.academic_educations if e.researcher_id == pid],
         "institutional": [
             {"enrollment": e, "student": model.persons[e.researcher_id]} for e in institutional
         ],
@@ -357,7 +355,7 @@ def student_profile(model: Model, pid: int) -> dict[str, Any] | None:
     ]
     return {
         **_person_summary(model, p),
-        "educations": [e for e in model.educations if e.researcher_id == pid],
+        "educations": [e for e in model.academic_educations if e.researcher_id == pid],
         "enrollments": [{"enrollment": e, "relations": by_enrollment.get(e.id, [])} for e in mine],
         "related": related,
         "own_occurrences": sum(1 for s in model.supervisions if s.owner_id == pid),
@@ -480,12 +478,11 @@ def supervision_view(model: Model, f: Filters) -> dict[str, Any]:
                         persons[r.advisor_id].sort_key,
                     ),
                 )
-            ][:EVIDENCE_LIMIT],
+            ],
         },
         "per_faculty": per_faculty,
-        "not_confirmed": [_supervision_view(model, s) for s in not_confirmed[:EVIDENCE_LIMIT]],
+        "not_confirmed": [_supervision_view(model, s) for s in not_confirmed],
         "not_confirmed_total": len(not_confirmed),
-        "evidence_limit": EVIDENCE_LIMIT,
     }
 
 
@@ -511,19 +508,18 @@ def education_view(model: Model, f: Filters) -> dict[str, Any]:
     persons = model.persons
     eds = [
         e
-        for e in model.educations
+        for e in model.academic_educations
         if in_profile(persons[e.researcher_id], f.perfil)
         and (f.form_categoria is None or e.category == f.form_categoria)
         and (f.form_status is None or e.status == f.form_status)
     ]
     matrix = []
-    for category in (*EDUCATION_CATEGORIES, OTHER_EDUCATION):
+    for category in EDUCATION_CATEGORIES:
         items = [e for e in eds if e.category == category]
         row: dict[str, Any] = {
             "category": category,
             "occurrences": len(items),
             "persons": len({e.researcher_id for e in items}),
-            "originals": sorted({e.tag for e in items if e.category == OTHER_EDUCATION}),
         }
         for status in EDUCATION_STATUSES:
             row[status] = sum(1 for e in items if e.status == status)

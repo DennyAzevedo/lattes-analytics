@@ -14,6 +14,6 @@ Objetivo: aplicação web local para analisar os dados autorizados do PPG em Ino
 
 Filtros contextuais: grupo, pesquisador, orientador, nível, ano de ingresso, período da atividade, categoria, veículo, tipo de colaboração, natureza/situação de projeto, país, agência, atualização e cobertura. Ano de ingresso não equivale a ano da atividade. Todos os cards, tabelas e gráficos da página devem usar o mesmo recorte. Distinguir histórico integral dos membros e atividade dentro do período acadêmico; não chamar o primeiro de produção atribuível ao programa.
 
-INC-03: DOI passa a ser usado somente como evidência de deduplicação (mudança registrada em BUSINESS-RULES RN-05).
+INC-03/INC-04 (decisão definitiva do Tech Lead, BUSINESS-RULES RN-05): DOI é permitido quando presente na fonte autorizada (evidência de deduplicação); Qualis somente quando explícito na fonte; ISSN/ISBN fora do escopo atual; sem enriquecimento externo nem classificação bibliométrica inferida. INC-04: formação analisada somente de graduação em diante (RN-08).
 
 Fora do escopo: Qualis inferido ou externo (exibido somente se explícito no XML; não encontrado estruturado nos 257 XMLs), ISSN/ISBN, fontes externas, scraping, IA em runtime, contas multiusuário, publicação na internet, dados pessoais desnecessários. Não inferir salários, causalidade ou classificação de qualidade. Ausência de dado não equivale a ausência de atividade.
