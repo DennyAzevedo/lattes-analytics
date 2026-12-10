@@ -1,6 +1,8 @@
 {% set p = profile.person %}
-<dl class="row small">
+<div class="card mb-3"><div class="card-body pb-1">
+<dl class="row small mb-1">
   <dt class="col-sm-3">ID Lattes</dt><dd class="col-sm-9">{{ p.lattes_id or "inválido ou ausente (nenhum ID inventado)" }}</dd>
   <dt class="col-sm-3">Perfis</dt><dd class="col-sm-9">{% if p.is_faculty %}<a href="/docentes/{{ p.id }}">Docente</a>{% endif %}{% if p.is_faculty and p.is_student %} · {% endif %}{% if p.is_student %}<a href="/estudantes/{{ p.id }}">Discente</a>{% endif %}</dd>
   <dt class="col-sm-3">Currículo</dt><dd class="col-sm-9">{% if p.curriculum %}associado; atualização {{ p.curriculum.update_date.isoformat() if p.curriculum.update_date else "desconhecida" }} — {{ label(profile.band) }}{% if profile.age_days is not none %} ({{ profile.age_days }} dias){% endif %}{% else %}<strong>sem currículo associado</strong> — indicadores curriculares indisponíveis para esta pessoa{% endif %}</dd>
 </dl>
+</div></div>

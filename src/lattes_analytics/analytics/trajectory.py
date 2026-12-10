@@ -17,12 +17,16 @@ from lattes_analytics.analytics.career import (
     COUNTRY_DIVERGENT,
     COUNTRY_NOT_INFORMED,
     JOB_CURRENT,
+    JOB_DIVERGENT,
+    JOB_ENDS_LATER,
     JOB_NO_END,
+    JOB_PREVIOUS,
     JOB_SITUATIONS,
     ORGANIZATION,
     PARTICIPATION,
     EventRecord,
     Job,
+    Task,
     country_key,
     distinct_events,
     is_foreign,
@@ -39,9 +43,11 @@ from lattes_analytics.analytics.model import (
     Model,
     Person,
 )
+from lattes_analytics.analytics.periods import fill_years, period_summary
+from lattes_analytics.analytics.research import project_span
+from lattes_analytics.ingestion.text import normalize_text
 from lattes_analytics.ingestion.xml_parser import EVENT_PARTICIPATION_TAGS
 
-TOP_INSTITUTIONS = 15
 EVENT_WORK_CATEGORY = "TRABALHO-EM-EVENTOS"
 AGENCY_NOT_INFORMED = "AGENCIA_NAO_INFORMADA"
 PROFILE_KEYS = ("docente", "discente")
@@ -49,7 +55,11 @@ PROFILE_KEYS = ("docente", "discente")
 
 def _persons(model: Model, f: Filters) -> set[int]:
     """Perfil + busca por nome (pesquisador)."""
-    selected = (p for p in model.persons.values() if in_profile(p, f.perfil))
+    selected = (
+        p
+        for p in model.persons.values()
+        if in_profile(p, f.perfil) and (f.pesquisador is None or p.id == f.pesquisador)
+    )
     return {p.id for p in name_search(selected, f.q)}
 
 
@@ -62,12 +72,6 @@ def _count_rows(items: Iterable[Any], key: Callable[[Any], Any], person: Callabl
         for k, v in groups.items()
     ]
     return sorted(rows, key=lambda r: (-r["count"], str(r["key"])))
-
-
-def _year_sort(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return sorted(
-        rows, key=lambda r: (r["key"] == "sem-ano", r["key"] if r["key"] != "sem-ano" else 0)
-    )
 
 
 def _by_profile(model: Model, items: list[Any], person: Callable[[Any], int], **counters):
@@ -92,6 +96,58 @@ def _person_sort(row: dict[str, Any]) -> tuple[Any, ...]:
 
 # --- Atuação profissional ---------------------------------------------------------------------
 
+AREA_NOT_INFORMED = "AREA_NAO_INFORMADA"
+# Continuidade (INC-05 §5): atual somente com indicador explícito.
+CONTINUITY_GROUPS = (
+    ("CONTINUIDADE_ATUAL", (JOB_CURRENT,)),
+    ("CONTINUIDADE_ANTERIOR", (JOB_PREVIOUS,)),
+    ("CONTINUIDADE_NAO_IDENTIFICADA", (JOB_ENDS_LATER, JOB_NO_END, JOB_DIVERGENT)),
+)
+ORIGINS = ("BRASIL", "EXTERIOR", COUNTRY_NOT_INFORMED, COUNTRY_DIVERGENT)
+
+
+def _origin(countries: set[str]) -> str:
+    if any(is_foreign(c) for c in countries):
+        return "EXTERIOR"
+    if COUNTRY_DIVERGENT in countries:
+        return COUNTRY_DIVERGENT
+    return "BRASIL" if BRAZIL in countries else COUNTRY_NOT_INFORMED
+
+
+def _origin_rows(items, countries, persons) -> list[dict[str, Any]]:
+    """Brasil, exterior, não informado e divergente (país declarado; nada é inferido)."""
+    groups: dict[str, list[Any]] = {k: [] for k in ORIGINS}
+    for item in items:
+        groups[_origin(countries(item))].append(item)
+    return [
+        {"key": k, "count": len(v), "persons": len({p for i in v for p in persons(i)})}
+        for k, v in groups.items()
+    ]
+
+
+def job_end(j: Job, reference_year: int) -> int | None:
+    """Fim conhecido do vínculo: término declarado; ATUAL explícito vai até a referência;
+    sem término, só o ano de início é conhecido."""
+    if j.start_year is None:
+        return None
+    if j.end_year is not None:
+        return j.end_year
+    return reference_year if normalize_text(j.period_flag) == "atual" else j.start_year
+
+
+def task_span(t: Task, reference_year: int) -> tuple[int | None, int | None]:
+    if t.start_year is None:
+        return None, None
+    if t.end_year is not None:
+        return t.start_year, t.end_year
+    ongoing = normalize_text(t.period_flag) == "atual"
+    return t.start_year, reference_year if ongoing else t.start_year
+
+
+def _education_overlaps(e: Education, f: Filters, reference_year: int) -> bool:
+    span = e.active_years(reference_year)
+    return f.overlaps(*span) if span else not f.has_period
+
 
 def job_in_scope(job: Job, f: Filters, reference) -> bool:
     return (
@@ -112,12 +168,16 @@ def career_view(model: Model, f: Filters) -> dict[str, Any]:
     situation = {j.id: j.situation(model.reference) for j in jobs}
     tasks_index = model.career.tasks_by_activity
     activities = {(j.person_id, j.activity_ref) for j in jobs}
-    tasks = [t for key in sorted(activities) for t in tasks_index.get(key, [])]
+    tasks = [
+        t
+        for key in sorted(activities)
+        for t in tasks_index.get(key, [])
+        if f.overlaps(*task_span(t, model.reference.year))
+    ]
 
     by_situation = Counter(situation.values())
-    institutions = _count_rows(
-        jobs, lambda j: j.institution or "Instituição não informada", lambda j: j.person_id
-    )
+    job_persons = {j.person_id for j in jobs}
+    areas = [a for a in model.research_areas if a.researcher_id in job_persons]
     listed = sorted(
         jobs,
         key=lambda j: (persons[j.person_id].sort_key, j.start_year or 0, j.start_month or 0, j.id),
@@ -130,6 +190,8 @@ def career_view(model: Model, f: Filters) -> dict[str, Any]:
             "occurrences": len(jobs),
             "persons": len(by_person),
             "institutions": len({j.institution for j in jobs if j.institution}),
+            "tasks": len(tasks),
+            "task_persons": len({t.person_id for t in tasks}),
             "current": by_situation.get(JOB_CURRENT, 0),
             "no_end": by_situation.get(JOB_NO_END, 0),
             "without_start": sum(1 for j in scoped if j.start_year is None),
@@ -144,23 +206,35 @@ def career_view(model: Model, f: Filters) -> dict[str, Any]:
             }
             for s in JOB_SITUATIONS
         ],
+        "by_continuity": [
+            {
+                "key": group,
+                "count": sum(1 for j in jobs if situation[j.id] in members),
+                "persons": len({j.person_id for j in jobs if situation[j.id] in members}),
+            }
+            for group, members in CONTINUITY_GROUPS
+        ],
         "by_type": _count_rows(jobs, lambda j: j.kind, lambda j: j.person_id),
-        "by_institution": institutions[:TOP_INSTITUTIONS],
-        "institutions_total": len(institutions),
-        "institution_rows": institutions,
+        "by_origin": _origin_rows(jobs, lambda j: {j.country}, lambda j: {j.person_id}),
+        "areas": _count_rows(
+            areas, lambda a: a.major_area or AREA_NOT_INFORMED, lambda a: a.researcher_id
+        ),
+        "area_persons": len({a.researcher_id for a in areas}),
         "by_profile": _by_profile(
             model,
             jobs,
             lambda j: j.person_id,
             current=lambda j: situation[j.id] == JOB_CURRENT,
         ),
-        "by_start_year": _year_sort(
+        "by_start_year": fill_years(
             _count_rows(
                 jobs,
                 lambda j: j.start_year if j.start_year is not None else "sem-ano",
                 lambda j: j.person_id,
-            )
+            ),
+            f,
         ),
+        "period": period_summary(f, scoped, jobs, lambda j: j.start_year is None),
         "tasks": _count_rows(tasks, lambda t: t.category, lambda t: t.person_id),
         "tasks_total": len(tasks),
         "persons": sorted(
@@ -204,15 +278,18 @@ def events_view(model: Model, f: Filters) -> dict[str, Any]:
     persons = model.persons
     pop = _persons(model, f)
     scoped = [
-        e for e in model.career.events if e.person_id in pop and event_in_scope(e, f, period=False)
+        e
+        for e in model.career.event_records
+        if e.person_id in pop and event_in_scope(e, f, period=False)
     ]
+    boards = [e for e in model.career.board_records if e.person_id in pop and f.in_period(e.year)]
     records = [e for e in scoped if f.in_period(e.year)]
     participations = [e for e in records if e.form == PARTICIPATION]
     organizations = [e for e in records if e.form == ORGANIZATION]
     # Trabalhos publicados em eventos pertencem à produção (obras únicas); exibidos à parte.
     event_works = [
         w
-        for w in model.production.works
+        for w in model.production.countable_works
         if w.category == EVENT_WORK_CATEGORY and w.researchers & pop and f.in_period(w.year)
     ]
     categories = [c for c in EVENT_PARTICIPATION_TAGS if any(e.category == c for e in records)]
@@ -236,8 +313,10 @@ def events_view(model: Model, f: Filters) -> dict[str, Any]:
             "without_year": sum(1 for e in scoped if e.year is None),
             "excluded_without_year": f.has_period and any(e.year is None for e in scoped),
             "event_works": len(event_works),
+            "boards_excluded": len(boards),
             "population": len(pop),
         },
+        "period": period_summary(f, scoped, records, lambda e: e.year is None),
         "by_category": [
             {
                 "key": c,
@@ -247,7 +326,7 @@ def events_view(model: Model, f: Filters) -> dict[str, Any]:
             }
             for c in categories
         ],
-        "by_year": _year_sort(
+        "by_year": fill_years(
             [
                 {
                     "key": y,
@@ -256,7 +335,8 @@ def events_view(model: Model, f: Filters) -> dict[str, Any]:
                     "organizations": sum(1 for e in v if e.form == ORGANIZATION),
                 }
                 for y, v in by_year.items()
-            ]
+            ],
+            f,
         ),
         "by_profile": _by_profile(
             model,
@@ -265,7 +345,12 @@ def events_view(model: Model, f: Filters) -> dict[str, Any]:
             participations=lambda e: e.form == PARTICIPATION,
             organizations=lambda e: e.form == ORGANIZATION,
         ),
-        "by_country": _count_rows(records, lambda e: e.country, lambda e: e.person_id),
+        "by_country": _count_rows(
+            [e for e in records if is_foreign(e.country)],
+            lambda e: e.country,
+            lambda e: e.person_id,
+        ),
+        "by_origin": _origin_rows(records, lambda e: {e.country}, lambda e: {e.person_id}),
         "persons": sorted(
             (
                 {
@@ -297,6 +382,7 @@ class Activity:
     year: int | None
     description: str
     institutions: dict[str, str] = field(default_factory=dict)  # instituição -> país
+    end_year: int | None = None  # fim do intervalo declarado (formação, vínculo, projeto)
 
     @property
     def foreign(self) -> set[str]:
@@ -305,19 +391,28 @@ class Activity:
 
 def _activities(model: Model, pop: set[int]) -> list[Activity]:
     items: list[Activity] = []
+    ref_year = model.reference.year
     for e in model.academic_educations:
         if e.researcher_id not in pop:
             continue
-        c = country_key(e.institution_country)
+        institutions: dict[str, str] = {}
+        if e.institution_name:
+            institutions[e.institution_name] = country_key(e.institution_country)
+        for partner in e.partners:
+            if partner.get("name"):
+                institutions[partner["name"]] = country_key(partner.get("country"))
+        declared = {country_key(c) for c in e.countries} - {COUNTRY_NOT_INFORMED}
+        span = e.active_years(ref_year)
         items.append(
             Activity(
                 "FORMACAO",
                 f"edu:{e.id}",
                 {e.researcher_id},
-                {c},
-                e.start_year,
+                declared or {COUNTRY_NOT_INFORMED},
+                span[0] if span else None,
                 f"{e.category} — {e.course_name or 'curso não informado'}",
-                {e.institution_name: c} if e.institution_name else {},
+                institutions,
+                span[1] if span else None,
             )
         )
     for j in model.career.jobs:
@@ -332,16 +427,17 @@ def _activities(model: Model, pop: set[int]) -> list[Activity]:
                 j.start_year,
                 j.kind,
                 {j.institution: j.country} if j.institution else {},
+                job_end(j, ref_year),
             )
         )
-    for ev in model.career.events:
+    for ev in model.career.event_records:
         if ev.person_id not in pop:
             continue
         nature = "EVENTO_ORGANIZACAO" if ev.form == ORGANIZATION else "EVENTO_PARTICIPACAO"
         items.append(
             Activity(nature, f"evt:{ev.id}", {ev.person_id}, {ev.country}, ev.year, ev.name or "")
         )
-    for w in model.production.works:
+    for w in model.production.countable_works:
         members = w.researchers & pop
         if not members:
             continue
@@ -363,15 +459,17 @@ def _activities(model: Model, pop: set[int]) -> list[Activity]:
                 if fu.institution:
                     institutions[fu.institution] = country_key(fu.country)
         countries = set(institutions.values()) - {COUNTRY_NOT_INFORMED}
+        start, end = project_span(p, ref_year)
         items.append(
             Activity(
                 "PROJETO",
                 f"proj:{p.id}",
                 members,
                 countries or {COUNTRY_NOT_INFORMED},
-                p.start_year,
+                start,
                 p.title or "",
                 institutions,
+                end,
             )
         )
     return items
@@ -380,13 +478,13 @@ def _activities(model: Model, pop: set[int]) -> list[Activity]:
 def international_view(model: Model, f: Filters) -> dict[str, Any]:
     persons = model.persons
     pop = _persons(model, f)
-    items = [
+    scoped = [
         a
         for a in _activities(model, pop)
         if (f.intl_natureza is None or a.nature == f.intl_natureza)
         and (f.pais is None or f.pais in a.countries)
-        and f.in_period(a.year)
     ]
+    items = [a for a in scoped if f.overlaps(a.year, a.end_year)]
     foreign_items = [a for a in items if a.foreign]
     natures = []
     for n in INTERNATIONAL_NATURES:
@@ -461,7 +559,14 @@ def international_view(model: Model, f: Filters) -> dict[str, Any]:
             "countries": len(country_rows),
             "persons": len(person_ids),
             "population": len(pop),
+            "brazil": sum(1 for a in items if BRAZIL in a.countries and not a.foreign),
+            "divergent": sum(1 for a in items if COUNTRY_DIVERGENT in a.countries),
         },
+        "period": period_summary(f, scoped, items, lambda a: a.year is None),
+        "activities": sorted(
+            (a for a in items if a.foreign),
+            key=lambda a: (a.nature, -(a.year or 0), a.ref),
+        ),
         "natures": natures,
         "by_country": country_rows,
         "institutions": institution_rows,
@@ -488,7 +593,8 @@ def scholarship_view(model: Model, f: Filters) -> dict[str, Any]:
         and (f.form_categoria is None or e.category == f.form_categoria)
         and (f.bolsa is None or e.scholarship_status == f.bolsa)
     ]
-    items = [e for e in scoped if f.in_period(e.start_year)]
+    # Referência curricular: vigência declarada da formação (não a data efetiva da bolsa).
+    items = [e for e in scoped if _education_overlaps(e, f, model.reference.year)]
     with_yes = {e.researcher_id for e in items if e.scholarship_status == SCHOLARSHIP_YES}
     explicit = {e.researcher_id for e in items if e.scholarship_status != SCHOLARSHIP_UNKNOWN}
     by_level = []
@@ -548,9 +654,11 @@ def scholarship_view(model: Model, f: Filters) -> dict[str, Any]:
                 },
             )
         ],
-        "by_year": _year_sort(
-            [{"key": y, "count": len(v), **_scholarship_counts(v)} for y, v in years.items()]
+        "by_year": fill_years(
+            [{"key": y, "count": len(v), **_scholarship_counts(v)} for y, v in years.items()],
+            f,
         ),
+        "period": period_summary(f, scoped, items, lambda e: e.start_year is None),
         "rows": [{"education": e, "person": persons[e.researcher_id]} for e in listed],
     }
 
@@ -566,7 +674,7 @@ def person_trajectory(model: Model, pid: int) -> dict[str, Any]:
         key=lambda j: (j.start_year is None, j.start_year or 0, j.start_month or 0, j.id),
     )
     events = sorted(
-        (e for e in model.career.events if e.person_id == pid),
+        (e for e in model.career.event_records if e.person_id == pid),
         key=lambda e: (-(e.year or 0), e.category, e.id),
     )
     educations = [e for e in model.academic_educations if e.researcher_id == pid]

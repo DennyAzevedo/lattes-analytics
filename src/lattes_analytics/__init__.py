@@ -1,3 +1,3 @@
 """Lattes Analytics — análise local de currículos Lattes do programa."""
 
-__version__ = "0.4.0"
+__version__ = "0.5.1"

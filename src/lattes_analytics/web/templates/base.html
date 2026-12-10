@@ -9,9 +9,10 @@
 </head>
 <body>
   <a class="visually-hidden-focusable" href="#conteudo">Ir para o conteúdo</a>
-  <nav class="navbar navbar-expand-lg navbar-dark bg-dark" aria-label="Navegação principal">
+  <nav class="navbar navbar-expand-lg navbar-dark navbar-lattes d-print-none" aria-label="Navegação principal">
     <div class="container">
-      <a class="navbar-brand" href="/">Lattes Analytics</a>
+      {% set unit = (config.program_acronym ~ " / " ~ config.acronym) if config is defined and config.program_acronym and config.acronym else "PPG-PIT / UNIFESP" %}
+      <a class="navbar-brand" href="/painel"><span class="brand-name">Lattes Analytics</span><span class="brand-unit">{{ unit }}</span></a>
       <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav-principal" aria-controls="nav-principal" aria-expanded="false" aria-label="Alternar navegação">
         <span class="navbar-toggler-icon"></span>
       </button>
@@ -22,7 +23,7 @@
         ("Produção", [("/producao", "Produção científica e técnica"), ("/colaboracao", "Colaboração acadêmica")]),
         ("Projetos", [("/projetos", "Projetos de pesquisa"), ("/projetos#financiamento", "Financiamento")]),
         ("Trajetória", [("/atuacao", "Atuação profissional"), ("/eventos", "Eventos"), ("/internacionalizacao", "Internacionalização"), ("/bolsas", "Bolsas")]),
-        ("Dados", [("/qualidade", "Atualização e cobertura"), ("/", "Importação"), ("/importacao/problemas", "Problemas de qualidade")]),
+        ("Dados", [("/qualidade", "Atualização e cobertura"), ("/", "Importação"), ("/importacao/problemas", "Problemas de qualidade"), ("/relatorio.xlsx", "Relatório institucional (Excel)")]),
       ] %}
       <ul class="navbar-nav me-auto">
         <li class="nav-item"><a class="nav-link text-nowrap{% if current == '/painel' %} active{% endif %}" href="/painel"{% if current == '/painel' %} aria-current="page"{% endif %}>Painel</a></li>
@@ -39,13 +40,15 @@
       </div>
     </div>
   </nav>
+  <div class="d-none d-print-block container print-header">Lattes Analytics — {{ unit }} · relatório gerado em execução local{% if config is defined and config.official_name %} · {{ config.official_name }}{% if config.program_name %} · {{ config.program_name }}{% endif %}{% endif %}</div>
   <main id="conteudo" class="container py-4">
     {% block content %}{% endblock %}
   </main>
-  <footer class="container pb-4 text-body-secondary small">
-    Lattes Analytics {{ version }} — execução local, sem serviços externos. Contagens indicam unidade e universo; registros curriculares abrangem toda a carreira.
+  <footer class="container pb-4 site-footer small">
+    Lattes Analytics {{ version }} — {{ unit }} — execução local, sem serviços externos. Contagens indicam unidade e universo; dados curriculares declarados no Lattes não substituem registros administrativos oficiais.
   </footer>
   <script src="{{ url_for('static', path='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
+  <script src="{{ url_for('static', path='vendor/chartjs/chart.umd.min.js') }}"></script>
   <script type="module" src="{{ url_for('static', path='js/app.js') }}"></script>
 </body>
 </html>

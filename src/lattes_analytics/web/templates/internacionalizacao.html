@@ -1,5 +1,5 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars, person_link, paged %}
+{% from "_ui.html" import card, bars, top_bars, person_link, paged, period_note %}
 {% block page %}
 {% set c = view.cards %}
 <div class="alert alert-info small">
@@ -7,24 +7,28 @@
   País nunca é deduzido de nome de instituição, cidade, domínio, idioma ou nome de pessoa; sem declaração, a atividade fica em “País não informado”.
   O país de publicação descreve o veículo e <strong>não</strong> comprova coautoria internacional. Indicadores são separados por natureza da atividade; ocorrências, pessoas e países são contados à parte.
 </div>
+{{ period_note(view.period) }}
 <div class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3 mb-3">
   {{ card("Ocorrências no recorte", c.records, "todas as naturezas") }}
-  {{ card("Com país estrangeiro", c.foreign, "ocorrências") }}
-  {{ card("País não informado", c.not_informed, "ocorrências") }}
+  {{ card("Com país estrangeiro", c.foreign, "ocorrências", accent="teal") }}
+  {{ card("Somente Brasil", c.brazil, "ocorrências") }}
+  {{ card("País não informado", c.not_informed, "não indica ausência de atividade internacional", accent="muted") }}
+  {{ card("Informação divergente", c.divergent, "países diferentes entre registros", accent="muted") }}
   {{ card("Países estrangeiros", c.countries, "distintos") }}
   {{ card("Pessoas com atividade no exterior", c.persons, "de " ~ (c.population | num) ~ " no perfil") }}
 </div>
 
-<div class="table-responsive"><table class="table table-sm small">
+<div class="row g-3">
+  <div class="col-lg-6">{{ top_bars("Ocorrências por país estrangeiro declarado (Brasil e país não informado ficam fora do gráfico e aparecem nos indicadores acima).", view.by_country, filters.top, value_label="Ocorrências", columns=[("persons", "Pessoas")], category="País", title="Países estrangeiros") }}</div>
+  <div class="col-lg-6">{{ bars("Ocorrências por natureza e origem declarada (barras agrupadas; a tabela abaixo detalha pessoas e países).", view.natures, value="foreign", columns=[("persons", "Pessoas")], value_label="Ocorrências", title="Por natureza da atividade", series=[("foreign", "Exterior", "primary"), ("brazil", "Brasil", "teal"), ("not_informed", "País não informado", "neutral"), ("divergent", "Divergente", "warning")]) }}</div>
+</div>
+
+<div class="table-responsive"><table class="table table-sm table-striped small">
   <caption>Por natureza da atividade (ocorrências; uma ocorrência de projeto pode ter mais de um país).</caption>
   <thead><tr><th scope="col">Natureza</th><th scope="col" class="text-end">Ocorrências</th><th scope="col" class="text-end">Exterior</th><th scope="col" class="text-end">Brasil</th><th scope="col" class="text-end">País não informado</th><th scope="col" class="text-end">Divergente</th><th scope="col" class="text-end">Pessoas (exterior)</th><th scope="col" class="text-end">Países estrangeiros</th></tr></thead>
   <tbody>{% for r in view.natures %}<tr><td>{{ label(r.key) }}</td><td class="text-end">{{ r.count | num }}</td><td class="text-end">{{ r.foreign | num }}</td><td class="text-end">{{ r.brazil | num }}</td><td class="text-end">{{ r.not_informed | num }}</td><td class="text-end">{{ r.divergent | num }}</td><td class="text-end">{{ r.persons | num }}</td><td class="text-end">{{ r.countries | num }}</td></tr>{% endfor %}</tbody>
 </table></div>
 
-<div class="row">
-  <div class="col-lg-6">{{ bars("Atividades com país estrangeiro por natureza.", view.natures, value="foreign", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
-  <div class="col-lg-6">{{ bars("Ocorrências por país estrangeiro declarado.", view.by_country, columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
-</div>
 
 <section class="mb-4" aria-labelledby="t-paises">
   <h2 id="t-paises" class="h5">Países por natureza da atividade</h2>

@@ -1,25 +1,28 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars, person_link, paged, event_table %}
+{% from "_ui.html" import card, bars, top_bars, person_link, paged, event_table, period_note %}
 {% block page %}
 {% set c = view.cards %}
 <div class="alert alert-info small">
   Participação e organização de eventos são registros curriculares distintos e <strong>não</strong> são publicações científicas.
   Trabalhos publicados em anais de eventos pertencem à <a href="/producao?prod_categoria=TRABALHO-EM-EVENTOS">produção</a> (obras únicas) e são mostrados aqui apenas como referência.
   Eventos distintos só são consolidados quando nome, ano e local (país ou cidade) coincidem; sem esses dados, cada registro conta como um evento.
+  Participações em <strong>bancas examinadoras</strong> não são eventos e ficam fora destes indicadores (permanecem na base e no diagnóstico bruto).
 </div>
+{{ period_note(view.period) }}
 <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
   {{ card("Registros de participação", c.participations) }}
-  {{ card("Registros de organização", c.organizations) }}
+  {{ card("Registros de organização", c.organizations, accent="teal") }}
   {{ card("Eventos distintos", c.events, "consolidação conservadora") }}
   {{ card("Pessoas distintas", c.persons, "de " ~ (c.population | num) ~ " no perfil") }}
-  {{ card("Sem ano", c.without_year, "fora do período filtrado" if c.excluded_without_year else "no recorte") }}
-  {{ card("Trabalhos em eventos (produção)", c.event_works, "obras únicas; não somadas aos registros acima") }}
+  {{ card("Bancas examinadoras excluídas", c.boards_excluded, "registros identificados como banca", accent="muted") }}
+  {{ card("Trabalhos em eventos (produção)", c.event_works, "obras únicas; não somadas aos registros acima", accent="muted") }}
 </div>
-<div class="row">
-  <div class="col-lg-6">{{ bars("Registros por categoria (eventos distintos e pessoas ao lado).", view.by_category, columns=[("events", "Eventos"), ("persons", "Pessoas")], value_label="Registros") }}</div>
-  <div class="col-lg-6">{{ bars("Registros por ano (participação e organização separadas).", view.by_year, columns=[("participations", "Participação"), ("organizations", "Organização")], value_label="Registros") }}</div>
-  <div class="col-lg-6">{{ bars("Por perfil acadêmico (pessoas com os dois papéis aparecem nos dois).", view.by_profile, columns=[("participations", "Participação"), ("organizations", "Organização"), ("persons", "Pessoas")], value_label="Registros") }}</div>
-  <div class="col-lg-6">{{ bars("Registros por país declarado do evento.", view.by_country, columns=[("persons", "Pessoas")], value_label="Registros") }}</div>
+<div class="row g-3">
+  <div class="col-lg-12">{{ bars("Registros por ano; participação e organização são registros distintos (empilhados, cada registro em uma forma).", view.by_year, columns=[("participations", "Participação"), ("organizations", "Organização")], value_label="Registros", title="Evolução anual: participação e organização", series=[("participations", "Participação"), ("organizations", "Organização")], stacked=True) }}</div>
+  <div class="col-lg-6">{{ bars("Registros por categoria (eventos distintos e pessoas na tabela).", view.by_category, columns=[("events", "Eventos"), ("persons", "Pessoas")], value_label="Registros", title="Por categoria") }}</div>
+  <div class="col-lg-6">{{ bars("Por perfil acadêmico (pessoas com os dois papéis aparecem nos dois).", view.by_profile, columns=[("participations", "Participação"), ("organizations", "Organização"), ("persons", "Pessoas")], value_label="Registros", title="Por perfil acadêmico", series=[("participations", "Participação"), ("organizations", "Organização")], stacked=True) }}</div>
+  <div class="col-lg-6">{{ bars("Eventos no Brasil, no exterior e sem país informado (país declarado do evento).", view.by_origin, columns=[("persons", "Pessoas")], value_label="Registros", title="Brasil × exterior") }}</div>
+  <div class="col-lg-6">{{ top_bars("Registros por país estrangeiro declarado (Brasil e país não informado aparecem no quadro ao lado).", view.by_country, filters.top, paginate(view.by_country, "paises"), columns=[("persons", "Pessoas")], value_label="Registros", category="País", title="Países estrangeiros") }}</div>
 </div>
 
 <section class="mb-4" aria-labelledby="t-pessoas">

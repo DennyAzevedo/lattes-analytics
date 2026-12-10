@@ -1,4 +1,6 @@
-# Operação — INC-01 (ingestão), INC-02 (visão geral e perfis), INC-03 (produção) e INC-04 (trajetória)
+# Operação — INC-01 a INC-05 (ingestão, análises, trajetória, exportações e distribuição local)
+
+Manual simplificado de instalação e utilização: `README.md`.
 
 Requisito na máquina de destino: Docker com Compose. Python, uv e Node **não** são necessários no host.
 
@@ -26,7 +28,7 @@ servidores DNS IPv6 inalcançáveis. Contorno sem alterar a configuração do Do
 
 ```bash
 docker build --network host --target runtime \
-  --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) -t lattes-claude-app:0.4.0 .
+  --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) -t lattes-claude-app:0.5.1 .
 docker compose up -d --no-build
 ```
 
@@ -118,20 +120,28 @@ Registre somente resultados agregados (contagens, exit codes, PASS/FAIL e tempos
 
 ## 6. INC-02 — configuração institucional, data de referência e páginas
 
-### Configuração institucional (obrigatória para situação de vínculo e associação XML)
+### Configuração institucional (situação de vínculo e associação XML)
 
-Arquivo JSON fornecido pelo operador, por padrão `data/input/instituicao.json` (somente leitura no
-container). Outro caminho: `LATTES_INSTITUTION_CONFIG_FILE`. Nenhuma instituição ou curso é
-codificado na aplicação.
+INC-05: a aplicação traz a configuração institucional padrão da entrega — Universidade Federal de
+São Paulo (UNIFESP), Programa de Pós-Graduação em Inovação Tecnológica (PPG-PIT) — usada quando
+não existe `data/input/instituicao.json`. Nenhum arquivo precisa ser criado para o funcionamento
+básico. Para outra configuração, forneça o JSON nesse local (somente leitura no container) ou em
+outro caminho via `LATTES_INSTITUTION_CONFIG_FILE`:
 
 ```json
-{"institution": {"official_name": "Nome oficial da instituição", "aliases": ["Sigla", "Outro nome autorizado"]},
+{"institution": {"official_name": "Nome oficial da instituição", "acronym": "SIGLA", "aliases": ["Outro nome autorizado"]},
+ "program": {"name": "Programa de Pós-Graduação em ...", "acronym": "PPG-..."},
  "courses": {"Nome do curso como no CSV": ["Nome do curso como aparece no Lattes"]}}
 ```
 
+- Nome oficial, sigla e aliases identificam a instituição nos currículos; `program` é exibido.
+- Arquivo fornecido e inválido, ou caminho de `LATTES_INSTITUTION_CONFIG_FILE` inexistente: a
+  interface exibe o aviso e as classificações dependentes ficam indeterminadas (não há recuo
+  silencioso para o padrão).
+
 - Comparação exata após normalização (sem acento, caixa, pontuação); sem fuzzy matching.
 - `courses` é opcional: sem alias, o curso do Lattes precisa ser igual ao `CURSO` do CSV.
-- Sem o arquivo (ou inválido) a interface avisa; todos os vínculos ficam `INDETERMINADO` e nenhuma
+- Com configuração inválida/ausente explícita, todos os vínculos ficam `INDETERMINADO` e nenhuma
   orientação curricular é confirmada a um vínculo. A orientação institucional do CSV não é afetada.
 - Alterar o arquivo não exige reimportação (efeito na próxima requisição).
 
@@ -159,23 +169,35 @@ local, em `environment`).
 | `/eventos` | INC-04: participação × organização de eventos por categoria, ano, perfil, país e pessoa |
 | `/internacionalizacao` | INC-04: atividades com país declarado por natureza, países, instituições estrangeiras |
 | `/bolsas` | INC-04: bolsas declaradas nas formações (com, sem, não informada), agências, nível, perfil, ano |
+| `/exportar/{módulo}.csv` | INC-05: tabela principal do módulo (ou `?tabela=<chave>`), todo o recorte, UTF-8 com BOM e `;` |
+| `/exportar/{módulo}.xlsx` | INC-05: módulo inteiro em XLSX com planilha "Metodologia" |
+| `/relatorio.xlsx` | INC-05: relatório institucional consolidado (todos os módulos exportáveis) |
+
+Módulos exportáveis: `docentes`, `estudantes`, `orientacoes`, `formacao`, `producao`,
+`colaboracao`, `projetos`, `atuacao`, `eventos`, `internacionalizacao`, `bolsas`. As exportações
+recebem os mesmos parâmetros da página (o botão da página já os repassa).
 
 `{id}` é o identificador interno da pessoa (não é ID Lattes nem CPF). Filtros são parâmetros GET;
-valores inválidos são ignorados e sinalizados. Listagens extensas são paginadas no servidor
+valores inválidos são ignorados e sinalizados. Período: `periodo` = `ultimos5`, `ultimos4`,
+`quadrienio_anterior`, `quadrienio_atual`, `todo` ou `personalizado` (com `ano_ini`/`ano_fim`);
+sem `periodo`, vale o padrão do módulo (anos sem `periodo` = personalizado). Outros: `pesquisador`
+(ID interno), `top` (10/15/20), `base_ano` (formação: `inicio`, `conclusao`, `vigencia`). Listagens extensas são paginadas no servidor
 (`p_<tabela>` = página, `n_<tabela>` = 10/25/50/100 registros; padrão 25, ou 10 nos perfis); os
 links preservam filtros e as demais tabelas. A metodologia está em `docs/METHODOLOGY.md`.
 
 ### Mudança de esquema
 
-O INC-04 usa o esquema SQLite versão 4 (país declarado da instituição em formação, atuação e
-projetos; indicador de período dos vínculos; tabela auxiliar `professional_tasks`). Uma base publicada por
+O INC-05 usa o esquema SQLite versão 5 (áreas declaradas, instituições adicionais e tipo original
+da formação; tabela auxiliar `research_areas`), sobre o esquema 4 do INC-04 (país declarado da
+instituição; indicador de período dos vínculos; `professional_tasks`). Uma base publicada por
 versão anterior continua servindo `/` e `/importacao/problemas`; as páginas analíticas pedem
 reimportação até que ela seja feita (`docker compose exec app lattes-analytics import`).
 
 ### Validação local com a base real (somente o operador)
 
-Além do roteiro do §5, crie `data/input/instituicao.json` com o nome oficial e os aliases
-autorizados, reimporte e confira as páginas. Registre somente agregados.
+Além do roteiro do §5, confira se a configuração padrão (UNIFESP) reconhece as grafias da
+instituição nos currículos; se precisar de aliases ou cursos, crie `data/input/instituicao.json`.
+Reimporte e confira as páginas e exportações. Registre somente agregados.
 
 ## 7. Escopo do INC-01
 
@@ -192,7 +214,10 @@ Não inclui:
 - classificação de carreira;
 - associação de autores por nome.
 
-Esses itens são de incrementos futuros. Plotly.js, NetworkX e OpenPyXL ainda não são dependências,
-porque o INC-01 não os utiliza. No INC-02 os gráficos são barras SVG renderizadas no servidor a
-partir dos mesmos dados das tabelas (sem JavaScript de terceiros); Plotly.js continua previsto
-para gráficos mais complexos de incrementos posteriores.
+Esses itens foram entregues nos incrementos seguintes (exportações CSV/XLSX no INC-05; HTML
+autocontido foi substituído pela impressão do navegador). OpenPyXL é dependência desde o INC-05,
+somente para XLSX; Plotly.js e NetworkX não foram necessários. Desde a 0.5.1 (LAT-06.2) os
+gráficos usam Chart.js 4.6.3 servido localmente (`src/lattes_analytics/web/static/vendor/chartjs/`,
+com `LICENSE.md` e `VERSION.txt` de origem e integridade), inicializado por `static/js/charts.js`
+a partir de especificações geradas no servidor; não há CDN nem dependência Python adicional. A
+versão 0.5.1 não altera o esquema (versão 5): a base importada pela 0.5.0 continua válida.

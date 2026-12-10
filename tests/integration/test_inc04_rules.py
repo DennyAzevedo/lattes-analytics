@@ -59,8 +59,11 @@ def test_events_participation_organization_and_conservative_identity(model):
     assert c["persons"] == 3 and c["without_year"] == 1
     # Trabalhos em eventos são produção; não entram nos registros de participação.
     assert c["event_works"] == 0
+    # INC-05: o gráfico por país mostra só estrangeiros; Brasil e não informado à parte.
     countries = {r["key"]: r["count"] for r in view["by_country"]}
-    assert countries == {"Portugal": 2, "Brasil": 2, "PAIS_NAO_INFORMADO": 1}
+    assert countries == {"Portugal": 2}
+    origins = {r["key"]: r["count"] for r in view["by_origin"]}
+    assert origins == {"BRASIL": 2, "EXTERIOR": 2, "PAIS_NAO_INFORMADO": 1, "PAIS_DIVERGENTE": 0}
     org = trajectory.events_view(model, filters(model, evt_forma="ORGANIZACAO"))
     assert org["cards"]["records"] == 1
     pt = trajectory.events_view(model, filters(model, pais="Portugal"))

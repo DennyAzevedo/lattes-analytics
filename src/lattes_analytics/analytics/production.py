@@ -189,6 +189,18 @@ class Production:
     def works_of(self, pid: int) -> list[Work]:
         return [w for w in self.works if pid in w.researchers]
 
+    @property
+    def countable_works(self) -> list[Work]:
+        """Obras contadas nos indicadores (INC-05 §8): um artigo aceito associado a uma
+        publicação correspondente é representado pela publicação, evitando dupla contagem; o
+        registro aceito continua nas tabelas detalhadas e no perfil, sinalizado.
+        """
+        return [w for w in self.works if w.related_published is None]
+
+    @property
+    def superseded_works(self) -> list[Work]:
+        return [w for w in self.works if w.related_published is not None]
+
 
 # --- Identidade de autores ------------------------------------------------------------------
 

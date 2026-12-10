@@ -397,6 +397,8 @@ class Loader:
                 "academic_education",
                 {**ids, "institution_id": self.institution(e["institution_name"]), **row},
             )
+        for area in cv.research_areas:
+            _insert(self.conn, "research_areas", {**ids, **area})
         for p in cv.professional:
             row = {k: v for k, v in p.items() if k != "institution_name"}
             _insert(

@@ -4,7 +4,8 @@
 <section class="mb-4" aria-labelledby="t-up">
   <h2 id="t-up" class="h5">Atualização curricular</h2>
   <p class="small">Data primária: DATA-ATUALIZACAO do XML (DDMMAAAA). Faixas inclusivas em dias inteiros até a data de referência. Percentual sobre {{ update.curricula }} currículo(s) associado(s) de {{ update.persons }} pessoa(s). A data de atualização não indica produtividade.</p>
-  <div class="table-responsive"><table class="table table-sm small">
+  {{ bars("Pessoas por faixa de atualização (docentes e discentes podem se sobrepor).", update.rows, value="total", columns=[("faculty", "Docentes"), ("students", "Discentes")], value_label="Pessoas", title="Atualização curricular por perfil", series=[("faculty", "Docentes"), ("students", "Discentes")]) }}
+  <div class="table-responsive"><table class="table table-sm table-striped small">
     <caption>Pessoas por faixa de atualização e perfil.</caption>
     <thead><tr><th scope="col">Faixa</th><th scope="col" class="text-end">Docentes</th><th scope="col" class="text-end">Discentes</th><th scope="col" class="text-end">Pessoas distintas</th><th scope="col" class="text-end">% dos currículos</th></tr></thead>
     <tbody>{% for r in update.rows %}<tr><td>{{ label(r.key) }}</td><td class="text-end">{{ r.faculty }}</td><td class="text-end">{{ r.students }}</td><td class="text-end">{{ r.total }}</td><td class="text-end">{% if r.share is none %}—{% elif r.share.pct is none %}indisponível{% else %}{{ r.share.pct }}{% endif %}</td></tr>{% endfor %}</tbody>
@@ -13,7 +14,7 @@
 <section class="mb-4" aria-labelledby="t-dates">
   <h2 id="t-dates" class="h5">Data cadastral (CSV de orientadores) × XML</h2>
   <p class="small">O CSV é evidência secundária e nunca substitui data XML ausente ou inválida.</p>
-  {{ bars("Pessoas por resultado da comparação.", dates, value_label="Pessoas") }}
+  {{ bars("Pessoas por resultado da comparação.", dates, value_label="Pessoas", title="Data cadastral × data do XML") }}
 </section>
 <section class="mb-4" aria-labelledby="t-fffd">
   <h2 id="t-fffd" class="h5">Caractere de substituição U+FFFD</h2>
@@ -32,6 +33,6 @@
     <li>Vínculos indistinguíveis sinalizados: {{ quality.issues.get("indistinguishable_enrollment", 0) }}</li>
     <li>Orientações com aliases conflitantes: {{ quality.issues.get("supervision_field_conflict", 0) }}</li>
   </ul>
-  <p class="small">Ausência de correspondência de orientação externa não é tratada como erro. <a href="/importacao/problemas">Ver todos os problemas de importação</a>.</p>
+  <p class="small">Ausência de correspondência de orientação externa não é tratada como erro. <a href="/importacao/problemas">Problemas de importação por categoria e gravidade (gráfico e tabela paginada)</a>.</p>
 </section>
 {% endblock %}

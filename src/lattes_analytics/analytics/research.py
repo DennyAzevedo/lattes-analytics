@@ -14,6 +14,7 @@ from typing import Any
 from lattes_analytics.analytics.filters import Filters
 from lattes_analytics.analytics.indicators import filter_enrollments, in_profile
 from lattes_analytics.analytics.model import LEVELS, Enrollment, Model, Person
+from lattes_analytics.analytics.periods import fill_years, period_summary
 from lattes_analytics.analytics.production import (
     AUTHOR_AMBIGUOUS,
     AUTHOR_CANDIDATE,
@@ -30,6 +31,7 @@ from lattes_analytics.analytics.projects import DIVERGENT, UNKNOWN_SITUATION, Pr
 from lattes_analytics.ingestion.xml_parser import PRODUCTION_CATEGORIES
 
 RANKING_CHART = 10
+ONGOING = "EM_ANDAMENTO"  # situação explícita do projeto no Lattes
 
 # Relação temporal (pessoa) entre produção e o ingresso do discente.
 POSTERIOR = "POSTERIOR_AO_INGRESSO"
@@ -61,6 +63,8 @@ def category_sort(tag: str) -> tuple[int, str]:
 def population(model: Model, f: Filters) -> set[int]:
     """Pessoas do perfil; filtros de vínculo restringem aos discentes com vínculo compatível."""
     ids = {p.id for p in model.persons.values() if in_profile(p, f.perfil)}
+    if f.pesquisador is not None:
+        ids &= {f.pesquisador}
     if f.has_enrollment_filter:
         ids &= {e.researcher_id for e in filter_enrollments(model, f)}
     return ids
@@ -195,9 +199,13 @@ def production_view(model: Model, f: Filters) -> dict[str, Any]:
     prod = model.production
     persons = model.persons
     pop = population(model, f)
-    scoped = [w for w in prod.works if work_in_scope(w, f, period=False) and w.researchers & pop]
+    scoped = [
+        w for w in prod.countable_works if work_in_scope(w, f, period=False) and w.researchers & pop
+    ]
     works = [w for w in scoped if f.in_period(w.year)]
-    raw = [o for w in works for o in w.occurrences if o.owner_id in pop]
+    superseded = [w for w in prod.superseded_works if work_in_scope(w, f) and w.researchers & pop]
+    # Registros brutos incluem o registro do aceito já publicado (é uma ocorrência curricular).
+    raw = [o for w in works + superseded for o in w.occurrences if o.owner_id in pop]
 
     categories = sorted({w.category for w in works}, key=category_sort)
     by_category = [
@@ -209,8 +217,11 @@ def production_view(model: Model, f: Filters) -> dict[str, Any]:
         }
         for c in categories
     ]
-    by_year = _year_rows(
-        works, lambda w: w.year, lambda w: sum(1 for o in w.occurrences if o.owner_id in pop)
+    by_year = fill_years(
+        _year_rows(
+            works, lambda w: w.year, lambda w: sum(1 for o in w.occurrences if o.owner_id in pop)
+        ),
+        f,
     )
 
     entries = entry_years(model, f)
@@ -257,8 +268,9 @@ def production_view(model: Model, f: Filters) -> dict[str, Any]:
     return {
         "global": {
             "raw": len(prod.occurrences),
-            "unique": len(prod.works),
-            "by_group": _group_counts(prod.works),
+            "unique": len(prod.countable_works),
+            "superseded": len(prod.superseded_works),
+            "by_group": _group_counts(prod.countable_works),
             "raw_by_group": dict(Counter(o.group for o in prod.occurrences)),
             "multi_source": sum(1 for w in prod.works if len(w.occurrences) > 1),
             "shared": sum(1 for w in prod.works if len(w.researchers) > 1),
@@ -281,7 +293,8 @@ def production_view(model: Model, f: Filters) -> dict[str, Any]:
             "by_category": by_category,
             "by_year": by_year,
             "accepted": len(accepted),
-            "accepted_linked": sum(1 for w in accepted if w.related_published),
+            "accepted_linked": len(superseded),
+            "period": period_summary(f, scoped, works, lambda w: w.year is None),
         },
         "faculty": rows_for("is_faculty"),
         "students": rows_for("is_student"),
@@ -329,6 +342,16 @@ def collaboration_pairs(
     return pairs
 
 
+def short_name(name: str | None) -> str:
+    """Rótulo compacto para cabeçalhos da matriz: primeiro e último nome (nome completo na
+    linha e na dica). Apenas apresentação; não é usado para identificar pessoas.
+    """
+    parts = (name or "").split()
+    if not parts:
+        return "(sem nome)"
+    return parts[0] if len(parts) == 1 else f"{parts[0]} {parts[-1]}"
+
+
 HEAT_LEVELS = 5  # classes de intensidade da escala de cores do heatmap
 
 
@@ -353,7 +376,8 @@ def _heat_legend(peak: int) -> list[dict[str, Any]]:
 def collaboration_view(model: Model, f: Filters) -> dict[str, Any]:
     persons = model.persons
     pop = population(model, f)
-    works = [w for w in model.production.works if work_in_scope(w, f)]
+    scoped = [w for w in model.production.countable_works if work_in_scope(w, f, period=False)]
+    works = [w for w in scoped if f.in_period(w.year)]
     all_pairs = collaboration_pairs(model, works, pop)
     types = {k: pair_types(persons[k[0]], persons[k[1]]) for k in all_pairs}
     pairs = {
@@ -391,6 +415,7 @@ def collaboration_view(model: Model, f: Filters) -> dict[str, Any]:
     matrix = [
         {
             "person": persons[a],
+            "short": short_name(persons[a].name),
             "cells": [
                 None
                 if a == b
@@ -434,6 +459,7 @@ def collaboration_view(model: Model, f: Filters) -> dict[str, Any]:
                     candidate_pairs[key].add(w.id)
     shared_works = {wid for v in pairs.values() for wid in v}
     return {
+        "period": period_summary(f, scoped, works, lambda w: w.year is None),
         "works_in_scope": len(works),
         "shared_works": len(shared_works),
         "pairs_total": len(pairs),
@@ -476,12 +502,22 @@ def collaboration_view(model: Model, f: Filters) -> dict[str, Any]:
 # --- Projetos ---------------------------------------------------------------------------------
 
 
-def project_in_scope(p: Project, f: Filters, *, period: bool = True) -> bool:
+def project_span(p: Project, reference_year: int) -> tuple[int | None, int | None]:
+    """Período declarado; sem término, só "em andamento" explícito estende até a referência."""
+    if p.start_year is None:
+        return None, None
+    end = p.end_year
+    if end is None:
+        end = reference_year if p.situation == ONGOING else p.start_year
+    return p.start_year, end
+
+
+def project_in_scope(p: Project, f: Filters) -> bool:
+    """Filtros não temporais; o período usa `project_span` (compatibilidade de vigência)."""
     return (
         (f.proj_natureza is None or p.nature == f.proj_natureza)
         and (f.proj_situacao is None or p.situation == f.proj_situacao)
         and (f.financiamento is None or (f.financiamento == "informado") == p.funding_informed)
-        and (not period or f.in_period(p.start_year))
     )
 
 
@@ -497,10 +533,9 @@ def projects_view(model: Model, f: Filters) -> dict[str, Any]:
     data = model.projects
     persons = model.persons
     pop = population(model, f)
-    scoped = [
-        p for p in data.projects if project_in_scope(p, f, period=False) and p.researchers & pop
-    ]
-    projects = [p for p in scoped if f.in_period(p.start_year)]
+    scoped = [p for p in data.projects if project_in_scope(p, f) and p.researchers & pop]
+    ref_year = model.reference.year
+    projects = [p for p in scoped if f.overlaps(*project_span(p, ref_year))]
     raw = [r for p in projects for r in p.records if r.owner_id in pop]
 
     funders: dict[str, dict[str, Any]] = {}
@@ -570,13 +605,17 @@ def projects_view(model: Model, f: Filters) -> dict[str, Any]:
             "not_informed": sum(1 for p in projects if not p.funding_informed),
             "without_year": sum(1 for p in scoped if p.start_year is None),
             "excluded_without_year": f.has_period and any(p.start_year is None for p in scoped),
+            "period": period_summary(f, scoped, projects, lambda p: p.start_year is None),
         },
         "by_nature": _distribution(projects, lambda p: p.nature or "não informada"),
         "by_situation": _distribution(projects, lambda p: p.situation),
-        "by_year": _year_rows(
-            projects,
-            lambda p: p.start_year,
-            lambda p: sum(1 for r in p.records if r.owner_id in pop),
+        "by_year": fill_years(
+            _year_rows(
+                projects,
+                lambda p: p.start_year,
+                lambda p: sum(1 for r in p.records if r.owner_id in pop),
+            ),
+            f,
         ),
         "funders": sorted(
             ({**r, "natures": sorted(r["natures"])} for r in funders.values()),

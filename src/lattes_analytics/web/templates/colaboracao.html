@@ -1,22 +1,26 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars, person_link, paged %}
+{% from "_ui.html" import card, bars, person_link, paged, period_note %}
 {% block page %}
 <div class="alert alert-info small">
   Colaboração = <strong>coautoria em obra única</strong> entre pesquisadores cadastrados confirmados (titular do registro ou coautor identificado por ID Lattes válido).
   Uma obra com três pesquisadores gera três pares, mas continua sendo uma obra. Orientações, instituições e projetos <strong>não</strong> geram coautoria.
   Correspondências apenas nominais aparecem separadas como candidatas. O perfil filtra os dois membros do par; pessoas com os dois papéis podem estar em mais de um tipo.
 </div>
+{{ period_note(view.period) }}
 
 <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
   {{ card("Obras únicas no recorte", view.works_in_scope) }}
-  {{ card("Obras com coautoria interna", view.shared_works, "obras únicas, sem repetição entre pares") }}
+  {{ card("Obras com coautoria interna", view.shared_works, "obras únicas, sem repetição entre pares", accent="teal") }}
   {{ card("Pares de colaboração", view.pairs_total, "pessoas distintas, sem autorrelação") }}
-  {{ card("Pares candidatos nominais", view.candidate_pairs, "não confirmados") }}
+  {{ card("Pares candidatos nominais", view.candidate_pairs, "não confirmados", accent="muted") }}
 </div>
 
 <section class="mb-4" aria-labelledby="t-tipos">
   <h2 id="t-tipos" class="h5">Distribuição por perfil</h2>
-  {{ bars("Pares de colaboração por tipo (barras) e obras únicas compartilhadas por tipo. As obras não são somadas entre tipos: uma obra pode envolver pares de tipos diferentes.", view.by_type, columns=[("works", "Obras únicas compartilhadas")], value_label="Pares") }}
+  <div class="row g-3">
+    <div class="col-lg-6">{{ bars("Pares de colaboração e obras únicas compartilhadas por tipo (barras agrupadas). As obras não são somadas entre tipos: uma obra pode envolver pares de tipos diferentes.", view.by_type, columns=[("works", "Obras únicas compartilhadas")], value_label="Pares", title="Colaboração por tipo de par", series=[("count", "Pares"), ("works", "Obras únicas compartilhadas")]) }}</div>
+    <div class="col-lg-6">{{ bars("Os " ~ (view.ranking_chart | length) ~ " pesquisadores com mais parceiros internos distintos (lista completa no ranking abaixo).", view.ranking_chart, columns=[("works", "Obras compartilhadas")], value_label="Parceiros", title="Principais parceiros internos", series=[("count", "Parceiros distintos"), ("works", "Obras compartilhadas")]) }}</div>
+  </div>
 </section>
 
 <section class="mb-4" aria-labelledby="t-matriz">
@@ -24,10 +28,10 @@
   {% if view.matrix %}
   <p class="small">{% if view.matrix_subset %}<strong>Subconjunto:</strong> {{ view.matrix_people | length }} de {{ view.matrix_candidates | num }} pesquisadores com colaboração no recorte, selecionados por mais obras únicas compartilhadas (desempate: parceiros e nome).{% else %}Todos os {{ view.matrix_people | length }} pesquisadores com colaboração no recorte.{% endif %}
     Cada célula = obras únicas compartilhadas pelo par; a diagonal (autorrelação) não se aplica. A tabela de pares abaixo traz todas as relações confirmadas.</p>
-  <div class="table-responsive"><table class="table table-sm table-bordered small text-center heatmap">
-    <caption>Matriz simétrica de coautoria (heatmap). Colunas numeradas correspondem às linhas.</caption>
-    <thead><tr><th scope="col" class="text-start">Pesquisador(a)</th>{% for p in view.matrix_people %}<th scope="col"><abbr title="{{ p.name or '(sem nome)' }}">{{ loop.index }}</abbr></th>{% endfor %}</tr></thead>
-    <tbody>{% for row in view.matrix %}<tr><th scope="row" class="text-start text-nowrap">{{ loop.index }}. {{ person_link(row.person, 'docente' if row.person.is_faculty else 'discente') }}</th>{% for c in row.cells %}{% if c is none %}<td class="heat-na" aria-label="não se aplica">—</td>{% else %}<td class="heat-{{ c.level }}" title="{{ c.pair }}: {{ c.value }}">{{ c.value }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
+  <div class="table-responsive"><table class="table table-sm small text-center heatmap">
+    <caption>Matriz simétrica de coautoria: cada célula mostra o número de obras únicas compartilhadas pelo par (linha × coluna).</caption>
+    <thead><tr><th scope="col" class="text-start align-bottom">Pesquisador(a)</th>{% for row in view.matrix %}<th scope="col" class="heat-col"><span title="{{ row.person.name or '(sem nome)' }}">{{ loop.index }}. {{ row.short }}</span></th>{% endfor %}</tr></thead>
+    <tbody>{% for row in view.matrix %}<tr><th scope="row" class="text-start text-nowrap">{{ loop.index }}. {{ person_link(row.person, 'docente' if row.person.is_faculty else 'discente') }}</th>{% for c in row.cells %}{% if c is none %}<td class="heat-na" aria-label="autorrelação: não se aplica">—</td>{% else %}<td class="heat-{{ c.level }}" title="{{ c.pair }}: {{ c.value }} obra(s)">{{ c.value }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
   </table></div>
   <div class="d-flex flex-wrap align-items-center gap-2 small mb-2" aria-label="Legenda da escala de cores">
     <span>Escala (obras compartilhadas; máximo {{ view.heat_peak }}):</span>
@@ -41,7 +45,6 @@
 
 <section class="mb-4" aria-labelledby="t-ranking">
   <h2 id="t-ranking" class="h5">Ranking de colaboração</h2>
-  {{ bars("Os " ~ (view.ranking_chart | length) ~ " pesquisadores com mais parceiros internos distintos.", view.ranking_chart, columns=[("works", "Obras compartilhadas")], value_label="Parceiros") }}
   {% set pg = paginate(view.ranking, "ranking") %}
   {% call paged(pg) %}
   <div class="table-responsive"><table class="table table-sm table-striped small">

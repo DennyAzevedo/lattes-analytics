@@ -29,7 +29,7 @@ def test_new_pages_render_and_navigation_is_grouped(data_dir):
         "/bolsas": ("Explicitamente sem bolsa", "Bolsa não informada", inc04.AGENCY),
     }
     for path, texts in pages.items():
-        page = http.get(path)
+        page = http.get(path, params={"periodo": "todo"})  # padrão = últimos 5 anos
         assert page.status_code == 200, path
         for text in texts:
             assert text in page.text, (path, text)
@@ -83,9 +83,10 @@ def test_pagination_preserves_filters_and_indicators(data_dir):
     _, http = _app(data_dir, inc03)
     first = http.get("/producao", params={"ano_ini": "2000", "n_obras": "10"})
     second = http.get("/producao", params={"ano_ini": "2000", "n_obras": "10", "p_obras": "2"})
-    # 19 obras com ano >= 2000 no cenário do INC-03 (3 obras sem ano ficam fora do período).
-    assert f"Exibindo 1{DASH}10 de 19 registros" in first.text
-    assert f"Exibindo 11{DASH}19 de 19 registros · página 2 de 2" in second.text
+    # 18 obras com ano >= 2000 no cenário do INC-03 (3 obras sem ano ficam fora do período; o
+    # aceito com publicação correspondente é representado pela publicação).
+    assert f"Exibindo 1{DASH}10 de 18 registros" in first.text
+    assert f"Exibindo 11{DASH}18 de 18 registros · página 2 de 2" in second.text
     links = re.findall(r'href="(\?[^"]*#tabela-obras)"', second.text)
     assert links and all("ano_ini=2000" in link for link in links)
     assert any("p_obras" not in link and "n_obras=10" in link for link in links)  # primeira

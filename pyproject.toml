@@ -1,13 +1,14 @@
 [project]
 name = "lattes-analytics"
-version = "0.4.0"
-description = "Aplicação web local para análise de currículos Lattes do PPG (INC-01 a INC-04)."
+version = "0.5.1"
+description = "Aplicação web local para análise de currículos Lattes do PPG (INC-01 a INC-05)."
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "defusedxml>=0.7.1",
     "fastapi>=0.115",
     "jinja2>=3.1.4",
+    "openpyxl>=3.1.5",
     "uvicorn>=0.32",
 ]
 

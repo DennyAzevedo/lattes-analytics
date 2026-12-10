@@ -74,7 +74,7 @@ def test_student_id_is_not_a_faculty_profile(app_client):
 def test_reference_date_query_changes_view_without_reimport(app_client):
     c, _ = app_client
     page = c.get("/qualidade", params={"referencia": "2031-06-30"})
-    assert "Data de referência: <strong>2031-06-30</strong>" in page.text
+    assert "Data de referência: <strong>30/06/2031</strong>" in page.text
     invalid = c.get("/qualidade", params={"referencia": "30/06/2031"})
     assert "Data de referência inválida ignorada" in invalid.text
 

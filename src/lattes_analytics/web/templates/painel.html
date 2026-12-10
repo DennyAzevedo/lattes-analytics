@@ -4,15 +4,17 @@
 {% set g = dash.global %}{% set seg = dash.segment %}
 <section aria-labelledby="t-global" class="mb-4">
   <h2 id="t-global" class="h5">Métricas globais fixas <span class="small text-body-secondary">(não variam com filtros)</span></h2>
-  <div class="row row-cols-2 row-cols-md-4 g-3 mb-2">
-    {{ card("Pessoas distintas", g.persons, "docentes ∪ discentes") }}
+  <div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-3 mb-3">
     {{ card("Docentes/orientadores", g.faculty) }}
     {{ card("Estudantes distintos", g.students) }}
+    {{ card("Pessoas distintas", g.persons, "docentes ∪ discentes", accent="teal") }}
     {{ card("Vínculos/registros acadêmicos", g.enrollments, "linhas do CSV discente") }}
-    {{ card("Pessoas com papel duplo", g.both, "contadas uma vez no total") }}
-    {{ card("Currículos associados", g.curricula, "XML elegível por pessoa") }}
-    {{ card("Cobertura curricular geral", ratio(g.coverage), "pessoas com currículo / pessoas") }}
-    {{ card("Cobertura docentes · discentes", ratio(g.coverage_faculty) ~ " · " ~ ratio(g.coverage_students)) }}
+    {{ card("Cobertura curricular geral", ratio(g.coverage), "pessoas com currículo / pessoas", accent="teal") }}
+  </div>
+  <div class="row row-cols-1 row-cols-md-3 g-3 mb-2">
+    {{ card("Pessoas com papel duplo", g.both, "contadas uma vez no total", accent="muted") }}
+    {{ card("Currículos associados", g.curricula, "XML elegível por pessoa", accent="muted") }}
+    {{ card("Cobertura docentes · discentes", ratio(g.coverage_faculty) ~ " · " ~ ratio(g.coverage_students), accent="muted") }}
   </div>
   <p class="small text-body-secondary">Totais por perfil se sobrepõem quando uma pessoa é docente e discente; não somam o total distinto.</p>
 </section>
@@ -30,18 +32,18 @@
     {{ card("Com orientador institucional", seg.with_advisor, "sem: " ~ seg.without_advisor) }}
     {{ card("Cobertura de orientação institucional", ratio(seg.advisor_coverage), "vínculos com docente do CSV / vínculos") }}
   </div>
-  <div class="row">
-    <div class="col-lg-6">{{ bars("Vínculos por nível (pessoas distintas por nível não são aditivas).", seg.by_level, value="enrollments", ns="level", columns=[("persons", "Pessoas distintas")], value_label="Vínculos") }}
+  <div class="row g-3">
+    <div class="col-lg-5">{{ bars("Vínculos por nível (pessoas distintas por nível não são aditivas).", seg.by_level, value="enrollments", ns="level", columns=[("persons", "Pessoas distintas")], value_label="Vínculos", title="Vínculos por nível", kind="doughnut") }}
       <p class="small text-body-secondary">Valores originais: {% for r in seg.by_level %}{{ label(r.key, "level") }} ← {{ r.originals | join(", ") or "—" }}{% if not loop.last %}; {% endif %}{% endfor %}</p></div>
-    <div class="col-lg-6">{{ bars("Ingressantes por ano: vínculos e pessoas distintas com ingresso no ano (a soma anual de pessoas não é o total de pessoas únicas).", seg.by_year, value="enrollments", columns=[("persons", "Pessoas distintas")], value_label="Vínculos") }}</div>
+    <div class="col-lg-7">{{ bars("Vínculos e pessoas distintas com ingresso no ano (a soma anual de pessoas não é o total de pessoas únicas; as duas séries não são somáveis).", seg.by_year, value="enrollments", columns=[("persons", "Pessoas distintas")], value_label="Vínculos", title="Ingressantes por ano", series=[("enrollments", "Vínculos"), ("persons", "Pessoas distintas")]) }}</div>
   </div>
 </section>
 
 <section aria-labelledby="t-situacao" class="mb-4">
   <h2 id="t-situacao" class="h5">Situação curricular dos vínculos</h2>
   <p class="small">Evidência do Lattes do próprio estudante (formação com nível, instituição, curso e início correspondentes). <strong>Não é situação administrativa oficial</strong>; a situação oficial não está disponível nas fontes autorizadas.</p>
-  <div class="row">
-    <div class="col-lg-6">{{ bars("Vínculos por situação curricular.", seg.situations, value="enrollments", columns=[("persons", "Pessoas distintas")], value_label="Vínculos") }}</div>
+  <div class="row g-3">
+    <div class="col-lg-6">{{ bars("Cada vínculo está em uma única situação curricular.", seg.situations, value="enrollments", columns=[("persons", "Pessoas distintas")], value_label="Vínculos", title="Vínculos por situação curricular", kind="doughnut") }}</div>
     <div class="col-lg-6">
       <ul class="small">
         <li>Pessoas com conclusão de titulação identificada: <strong>{{ seg.degree_persons }}</strong> (vínculos: {{ seg.degree_enrollments }}). Não é o total oficial de egressos.</li>
@@ -59,14 +61,14 @@
 <section aria-labelledby="t-atualizacao" class="mb-4">
   <h2 id="t-atualizacao" class="h5">Atualização curricular por perfil</h2>
   <p class="small">Dias entre DATA-ATUALIZACAO do XML e a data de referência; percentual sobre currículos associados ({{ dash.updates.curricula }}) no perfil selecionado.</p>
-  {{ bars("Pessoas por faixa de atualização.", dash.updates.rows, value="total", columns=[("faculty", "Docentes"), ("students", "Discentes")], value_label="Pessoas") }}
+  {{ bars("Pessoas por faixa de atualização (docentes e discentes podem se sobrepor quando uma pessoa tem os dois papéis).", dash.updates.rows, value="total", columns=[("faculty", "Docentes"), ("students", "Discentes")], value_label="Pessoas", title="Atualização curricular por perfil", series=[("faculty", "Docentes"), ("students", "Discentes")]) }}
 </section>
 
 <section aria-labelledby="t-orientandos" class="mb-4">
   <h2 id="t-orientandos" class="h5">Distribuição de orientandos institucionais (CSV) no recorte de vínculos</h2>
-  <div class="row">
-    <div class="col-lg-5">{{ bars("Docentes por número de orientandos distintos.", dash.advisees.histogram, value="faculty", value_label="Docentes") }}</div>
-    <div class="col-lg-7"><div class="table-responsive"><table class="table table-sm small">
+  <div class="row g-3">
+    <div class="col-lg-5">{{ bars("Eixo horizontal: número de orientandos distintos; barras: docentes.", dash.advisees.histogram, value="faculty", value_label="Docentes", title="Docentes por número de orientandos") }}</div>
+    <div class="col-lg-7"><div class="table-responsive"><table class="table table-sm table-striped small">
       <caption>Orientandos por docente (pessoas distintas e vínculos).</caption>
       <thead><tr><th scope="col">Docente</th><th scope="col" class="text-end">Pessoas</th><th scope="col" class="text-end">Vínculos</th></tr></thead>
       <tbody>{% for r in dash.advisees.rows %}<tr><td>{{ person_link(r.person, 'docente') }}</td><td class="text-end">{{ r.persons }}</td><td class="text-end">{{ r.enrollments }}</td></tr>{% endfor %}</tbody>

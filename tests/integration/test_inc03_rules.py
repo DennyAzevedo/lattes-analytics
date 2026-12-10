@@ -131,8 +131,11 @@ def test_production_view_segments_and_global_invariance(model):
     full = research.production_view(model, filters(model))
     period = research.production_view(model, filters(model, ano_ini="2028", ano_fim="2029"))
     assert full["global"] == period["global"]  # globais não variam com filtros
-    assert full["segment"]["unique"] == 22 and full["segment"]["raw"] == 25
-    assert period["segment"]["unique"] == 13
+    # INC-05 §8: o artigo aceito com publicação correspondente é contado pela publicação
+    # (obras únicas 22 -> 21); seu registro continua entre os registros brutos.
+    assert full["segment"]["unique"] == 21 and full["segment"]["raw"] == 25
+    assert full["segment"]["accepted_linked"] == 1 and full["global"]["superseded"] == 1
+    assert period["segment"]["unique"] == 12
     assert period["segment"]["excluded_without_year"] is True
     students = research.production_view(model, filters(model, perfil="discente"))
     assert students["segment"]["unique"] == 6  # 5 de S1 + 1 de S2; candidatura não conta

@@ -1,16 +1,19 @@
 {% extends "_page.html" %}
 {% from "_ui.html" import person_link, update_cell, paged %}
 {% block page %}
-<p class="small">{{ rows | length | num }} docente(s) no recorte. Orientandos institucionais vêm do CSV e respeitam os filtros de vínculo; ocorrências de orientação abrangem toda a carreira (XML).</p>
+<p class="small">{{ rows | length | num }} docente(s) no recorte. Resumo por pessoa; formação completa, orientações, produção e trajetória ficam no perfil individual.</p>
 {% set pg = paginate(rows, "docentes") %}{% call paged(pg) %}
 <div class="table-responsive">
 <table class="table table-sm table-striped align-middle">
-  <caption>Docentes/orientadores (ordem alfabética).</caption>
-  <thead><tr><th scope="col">Nome</th><th scope="col">ID Lattes</th><th scope="col">Atualização do currículo</th><th scope="col" class="text-end">Orientandos (pessoas)</th><th scope="col" class="text-end">Vínculos orientados</th><th scope="col" class="text-end">Ocorrências de orientação (carreira)</th></tr></thead>
+  <caption>Docentes/orientadores (ordem alfabética). Orientandos institucionais vêm do cadastro (CSV); ocorrências de orientação abrangem toda a carreira (Lattes).</caption>
+  <thead><tr><th scope="col">Nome</th><th scope="col">Maior titulação (Lattes)</th><th scope="col">Atualização do currículo</th><th scope="col" class="text-end">Orientandos institucionais</th><th scope="col" class="text-end">Ocorrências de orientação</th><th scope="col"><span class="visually-hidden">Perfil</span></th></tr></thead>
   <tbody>
   {% for r in pg.items %}
-    <tr><td>{{ person_link(r.person, 'docente') }}</td><td>{{ r.person.lattes_id or "inválido/ausente" }}</td><td>{{ update_cell(r) }}</td>
-      <td class="text-end">{{ r.advisee_persons }}</td><td class="text-end">{{ r.advisee_enrollments }}</td><td class="text-end">{{ r.occurrences }}</td></tr>
+    <tr><td>{{ person_link(r.person, 'docente') }}</td>
+      <td>{% if r.highest %}{{ label(r.highest.category) }}{% if r.highest.end_year %} ({{ r.highest.end_year }}){% endif %}{% else %}<span class="text-body-secondary">não informada</span>{% endif %}</td>
+      <td>{{ update_cell(r) }}</td>
+      <td class="text-end">{{ r.advisee_persons | num }}</td><td class="text-end">{{ r.occurrences | num }}</td>
+      <td class="d-print-none"><a class="btn btn-sm btn-outline-primary" href="/docentes/{{ r.person.id }}">Perfil</a></td></tr>
   {% else %}
     <tr><td colspan="6" class="text-body-secondary">Nenhum docente corresponde aos filtros.</td></tr>
   {% endfor %}

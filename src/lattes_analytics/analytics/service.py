@@ -32,7 +32,10 @@ class AnalyticsContext:
 def analytics_context(settings: Settings, reference_query: str | None) -> AnalyticsContext:
     return AnalyticsContext(
         resolve_reference_date(reference_query, settings.reference_date),
-        load_institution_config(settings.institution_config_path),
+        load_institution_config(
+            settings.institution_config_path,
+            allow_default=settings.institution_config_file is None,
+        ),
     )
 
 

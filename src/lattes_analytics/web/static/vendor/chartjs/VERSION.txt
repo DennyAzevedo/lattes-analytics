@@ -1,0 +1,3 @@
+Chart.js 4.6.3 (MIT) — https://www.chartjs.org
+Origem: registry.npmjs.org/chart.js/-/chart.js-4.6.3.tgz (dist/chart.umd.min.js)
+Integridade do pacote (npm, sha512): KbF9XJ3USE/eqhh5yNJh5fNIu/yDtVabYaNk2SueG86wpmN4XPAp+EAiOsTMQWdvnhUEDfvqd3RJuM37cWEKXg==

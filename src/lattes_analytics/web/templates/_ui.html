@@ -19,6 +19,7 @@
   </ul>
   {% endif %}
 </nav>
+{% if pg.pages > 1 %}<p class="d-none d-print-block small fst-italic">Impressão mostra somente a página atual ({{ pg.start | num }}–{{ pg.end | num }} de {{ pg.total | num }} registros). Use a exportação CSV ou Excel para obter todos os registros do recorte.</p>{% endif %}
 {%- endmacro %}
 
 {# Envolve uma tabela paginada: âncora para a navegação manter a posição na página. #}
@@ -34,230 +35,292 @@
 {%- else -%}{{ r.pct }} <span class="text-body-secondary small">({{ r.numerator }}/{{ r.denominator }})</span>{%- endif -%}
 {%- endmacro %}
 
-{% macro card(label_text, value, note="") -%}
-<div class="col"><div class="card h-100"><div class="card-body">
-  <div class="small text-body-secondary">{{ label_text }}</div>
-  <div class="fs-4 fw-semibold">{{ value | num }}</div>
-  {% if note %}<div class="small text-body-secondary">{{ note }}</div>{% endif %}
+{% macro card(label_text, value, note="", accent="") -%}
+<div class="col"><div class="card kpi-card h-100{% if accent %} kpi-{{ accent }}{% endif %}"><div class="card-body">
+  <div class="kpi-label">{{ label_text }}</div>
+  <div class="kpi-value">{{ value | num }}</div>
+  {% if note %}<div class="kpi-note">{{ note }}</div>{% endif %}
 </div></div></div>
 {%- endmacro %}
 
-{# Tabela com barra horizontal: gráfico e tabela usam exatamente os mesmos valores. #}
-{% macro bars(caption, rows, key="key", value="count", ns="", columns=[], value_label="Quantidade") -%}
-{% set peak = rows | map(attribute=value) | max if rows else 0 %}
-<div class="table-responsive">
-<table class="table table-sm align-middle chart-table">
-  <caption>{{ caption }}</caption>
-  <thead><tr><th scope="col">Categoria</th><th scope="col" class="text-end">{{ value_label }}</th>
-    {% for col, col_label in columns %}<th scope="col" class="text-end">{{ col_label }}</th>{% endfor %}
-    <th scope="col" class="w-40"><span class="visually-hidden">Gráfico</span></th></tr></thead>
-  <tbody>
-  {% for row in rows %}
-    {% set v = row[value] %}
-    <tr><td>{{ label(row[key], ns) }}</td><td class="text-end">{{ v | num }}</td>
-      {% for col, col_label in columns %}<td class="text-end">{{ row[col] | num }}</td>{% endfor %}
-      <td><svg class="bar" width="100%" height="14" aria-hidden="true" focusable="false"><title>{{ label(row[key], ns) }}: {{ v }}</title><rect x="0" y="2" height="10" rx="2" width="{{ ((v / peak * 100) if peak else 0) | round(2) }}%"></rect></svg></td></tr>
-  {% else %}
-    <tr><td colspan="{{ 3 + columns|length }}" class="text-body-secondary">Nenhum registro no recorte.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
+{# Gráfico Chart.js (LAT-06.2): a especificação vem de chart_spec() sobre as mesmas linhas da
+   tabela; sem JavaScript, a tabela de dados permanece disponível. #}
+{% macro chart(spec, title) -%}
+{% if spec.empty %}<div class="chart-empty">Nenhum registro no recorte.</div>
+{% else %}<div class="chart-box"><canvas data-chart='{{ spec | tojson }}' role="img" aria-label="Gráfico: {{ title }}"></canvas></div>{% endif %}
+{%- endmacro %}
+
+{# Cartão de gráfico + tabela de dados com exatamente os mesmos valores. `series` = barras
+   agrupadas (ou empilhadas com `stacked`, só para partes disjuntas de um mesmo total). #}
+{% macro bars(caption, rows, key="key", value="count", ns="", columns=[], value_label="Quantidade", title=none, series=none, kind="auto", stacked=False, open=False) -%}
+{% set spec = chart_spec(rows, key=key, value=value, ns=ns, value_label=value_label, series=series or (), kind=kind, stacked=stacked) %}
+<div class="card chart-card mb-3"><div class="card-body">
+  <h3 class="chart-title">{{ title or caption }}</h3>
+  {% if title %}<p class="chart-note">{{ caption }}</p>{% endif %}
+  {{ chart(spec, title or caption) }}
+  <details class="chart-data"{% if open %} open{% endif %}><summary>Tabela de dados</summary>
+  <div class="table-responsive">
+  <table class="table table-sm align-middle chart-table mb-0">
+    <caption class="visually-hidden">{{ caption }}</caption>
+    <thead><tr><th scope="col">Categoria</th><th scope="col" class="text-end">{{ value_label }}</th>
+      {% for col, col_label in columns %}<th scope="col" class="text-end">{{ col_label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr><td>{{ label(row[key], ns) }}</td><td class="text-end">{{ row[value] | num }}</td>
+        {% for col, col_label in columns %}<td class="text-end">{{ row[col] | num }}</td>{% endfor %}</tr>
+    {% else %}
+      <tr><td colspan="{{ 2 + columns|length }}" class="text-body-secondary">Nenhum registro no recorte.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div></details>
+</div></div>
+{%- endmacro %}
+
+{# Gráfico categórico limitado às N principais categorias (INC-05 §9); com `pg`, a lista
+   completa aparece em tabela paginada logo abaixo. #}
+{% macro top_bars(caption, rows, top, pg=none, key="key", value="count", ns="", columns=[], value_label="Quantidade", category="Categoria", title=none, series=none) -%}
+{% set total = rows | length %}
+{{ bars(caption ~ (" Exibindo as " ~ top ~ " principais de " ~ total ~ " categorias." if total > top else ""), rows[:top], key, value, ns, columns, value_label, title=title, series=series) }}
+{% if pg is not none and total > top %}
+<details class="mb-3 full-list"><summary class="small">Todas as {{ total | num }} categorias (tabela)</summary>
+{% call paged(pg) %}
+<div class="table-responsive"><table class="table table-sm table-striped small">
+  <caption>{{ caption }} Lista completa.</caption>
+  <thead><tr><th scope="col">{{ category }}</th><th scope="col" class="text-end">{{ value_label }}</th>{% for col, col_label in columns %}<th scope="col" class="text-end">{{ col_label }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for row in pg.items %}<tr><td>{{ label(row[key], ns) }}</td><td class="text-end">{{ row[value] | num }}</td>{% for col, col_label in columns %}<td class="text-end">{{ row[col] | num }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+{% endcall %}
+</details>
+{% endif %}
+{%- endmacro %}
+
+{# Período ativo e relação entre o recorte e toda a trajetória (INC-05 §3). #}
+{% macro period_note(p) -%}
+<p class="period-note small mb-3"><strong>Período:</strong> {{ p.label }}.
+  {% if p.active %}No período: <strong>{{ p.included | num }}</strong> de {{ p.total | num }} registros do mesmo recorte em toda a trajetória.
+    {% if p.undated %}{{ p.undated | num }} registro(s) sem informação temporal suficiente ficam fora do período e aparecem somente em “Toda a trajetória”.{% endif %}
+  {% else %}Todos os {{ p.total | num }} registros do recorte{% if p.undated %}, incluindo {{ p.undated | num }} sem informação temporal suficiente{% endif %}.{% endif %}</p>
 {%- endmacro %}
 
 {% macro filter_form(fields, f, options, path, reference) -%}
-<form method="get" action="{{ path }}" class="card card-body mb-3" aria-label="Filtros">
+<form method="get" action="{{ path }}" class="card card-body mb-2 filters" aria-label="Filtros">
+  <div class="filters-title">Filtros</div>
   <div class="row g-2 align-items-end">
+  {% if "pesquisador" in fields %}
+    <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="f-pesq">Pesquisador(a)</label>
+      <select class="form-select form-select-sm" id="f-pesq" name="pesquisador"><option value="">Todos</option>
+      {% for p in options.persons %}<option value="{{ p.id }}" {% if f.pesquisador == p.id %}selected{% endif %}>{{ p.name or "(sem nome)" }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
   {% if "q" in fields %}
-    <div class="col-sm-6 col-lg-3"><label class="form-label" for="f-q">Nome</label>
-      <input class="form-control" id="f-q" name="q" value="{{ f.q }}" maxlength="80" type="search"></div>
+    <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="f-q">Nome</label>
+      <input class="form-control form-control-sm" id="f-q" name="q" value="{{ f.q }}" maxlength="80" type="search"></div>
   {% endif %}
   {% if "perfil" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-perfil">Perfil</label>
-      <select class="form-select" id="f-perfil" name="perfil">
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-perfil">Perfil</label>
+      <select class="form-select form-select-sm" id="f-perfil" name="perfil">
       {% for p in ("todos", "docente", "discente") %}<option value="{{ p }}" {% if f.perfil == p %}selected{% endif %}>{{ label(p) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "atualizacao" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-atualizacao">Atualização</label>
-      <select class="form-select" id="f-atualizacao" name="atualizacao"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-atualizacao">Atualização</label>
+      <select class="form-select form-select-sm" id="f-atualizacao" name="atualizacao"><option value="">Todas</option>
       {% for b in options.bands %}<option value="{{ b }}" {% if f.atualizacao == b %}selected{% endif %}>{{ label(b) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "ano" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-ano">Ano de ingresso</label>
-      <select class="form-select" id="f-ano" name="ano"><option value="">Todos</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-ano">Ano de ingresso</label>
+      <select class="form-select form-select-sm" id="f-ano" name="ano"><option value="">Todos</option>
       {% for y in options.years %}<option value="{{ y }}" {% if f.ano == y %}selected{% endif %}>{{ label(y) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "nivel" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-nivel">Nível</label>
-      <select class="form-select" id="f-nivel" name="nivel"><option value="">Todos</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-nivel">Nível</label>
+      <select class="form-select form-select-sm" id="f-nivel" name="nivel"><option value="">Todos</option>
       {% for l in options.levels %}<option value="{{ l }}" {% if f.nivel == l %}selected{% endif %}>{{ label(l, "level") }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "situacao" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-situacao">Situação do vínculo</label>
-      <select class="form-select" id="f-situacao" name="situacao"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-situacao">Situação do vínculo</label>
+      <select class="form-select form-select-sm" id="f-situacao" name="situacao"><option value="">Todas</option>
       {% for s in options.situations %}<option value="{{ s }}" {% if f.situacao == s %}selected{% endif %}>{{ label(s) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "orientador" in fields %}
-    <div class="col-sm-6 col-lg-3"><label class="form-label" for="f-orientador">Orientador(a)</label>
-      <select class="form-select" id="f-orientador" name="orientador"><option value="">Todos</option>
+    <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="f-orientador">Orientador(a)</label>
+      <select class="form-select form-select-sm" id="f-orientador" name="orientador"><option value="">Todos</option>
       {% for p in options.faculty %}<option value="{{ p.id }}" {% if f.orientador == p.id %}selected{% endif %}>{{ p.name or "(sem nome)" }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "form_categoria" in fields %}
-    <div class="col-sm-6 col-lg-3"><label class="form-label" for="f-fc">Categoria de formação</label>
-      <select class="form-select" id="f-fc" name="form_categoria"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="f-fc">Categoria de formação</label>
+      <select class="form-select form-select-sm" id="f-fc" name="form_categoria"><option value="">Todas</option>
       {% for c in options.education_categories %}<option value="{{ c }}" {% if f.form_categoria == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "form_status" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-fs">Situação da formação</label>
-      <select class="form-select" id="f-fs" name="form_status"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-fs">Situação da formação</label>
+      <select class="form-select form-select-sm" id="f-fs" name="form_status"><option value="">Todas</option>
       {% for s in options.education_statuses %}<option value="{{ s }}" {% if f.form_status == s %}selected{% endif %}>{{ label(s) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "ori_categoria" in fields %}
-    <div class="col-sm-6 col-lg-3"><label class="form-label" for="f-oc">Categoria de orientação</label>
-      <select class="form-select" id="f-oc" name="ori_categoria"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="f-oc">Categoria de orientação</label>
+      <select class="form-select form-select-sm" id="f-oc" name="ori_categoria"><option value="">Todas</option>
       {% for c in options.supervision_groups %}<option value="{{ c }}" {% if f.ori_categoria == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "ori_situacao" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-os">Situação da orientação</label>
-      <select class="form-select" id="f-os" name="ori_situacao"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-os">Situação da orientação</label>
+      <select class="form-select form-select-sm" id="f-os" name="ori_situacao"><option value="">Todas</option>
       {% for s in ("CONCLUIDA", "EM_ANDAMENTO") %}<option value="{{ s }}" {% if f.ori_situacao == s %}selected{% endif %}>{{ label(s) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "prod_grupo" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-pg">Tipo de produção</label>
-      <select class="form-select" id="f-pg" name="prod_grupo"><option value="">Todos</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-pg">Tipo de produção</label>
+      <select class="form-select form-select-sm" id="f-pg" name="prod_grupo"><option value="">Todos</option>
       {% for g in options.production_groups %}<option value="{{ g }}" {% if f.prod_grupo == g %}selected{% endif %}>{{ label(g) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "prod_categoria" in fields %}
-    <div class="col-sm-6 col-lg-3"><label class="form-label" for="f-pc">Categoria (XML)</label>
-      <select class="form-select" id="f-pc" name="prod_categoria"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="f-pc">Categoria (XML)</label>
+      <select class="form-select form-select-sm" id="f-pc" name="prod_categoria"><option value="">Todas</option>
       {% for c in options.production_categories %}<option value="{{ c }}" {% if f.prod_categoria == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "periodo" in fields %}
-    <div class="col-6 col-lg-1"><label class="form-label" for="f-ai">De (ano)</label>
-      <input class="form-control" id="f-ai" name="ano_ini" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="{{ f.ano_ini or '' }}"></div>
-    <div class="col-6 col-lg-1"><label class="form-label" for="f-af">Até (ano)</label>
-      <input class="form-control" id="f-af" name="ano_fim" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="{{ f.ano_fim or '' }}"></div>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-periodo">Período</label>
+      <select class="form-select form-select-sm" id="f-periodo" name="periodo" data-period-select>
+      {% for value, text in options.periods %}<option value="{{ value }}" {% if f.periodo == value %}selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select></div>
+    <div class="col-6 col-lg-1"><label class="form-label small mb-1" for="f-ai">De (ano)</label>
+      <input class="form-control form-control-sm" id="f-ai" name="ano_ini" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="{{ f.ano_ini or '' }}" data-period-year></div>
+    <div class="col-6 col-lg-1"><label class="form-label small mb-1" for="f-af">Até (ano)</label>
+      <input class="form-control form-control-sm" id="f-af" name="ano_fim" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="{{ f.ano_fim or '' }}" data-period-year></div>
+  {% endif %}
+  {% if "base_ano" in fields %}
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-base">Ano considerado</label>
+      <select class="form-select form-select-sm" id="f-base" name="base_ano">
+      {% for b in options.year_bases %}<option value="{{ b }}" {% if f.base_ano == b %}selected{% endif %}>{{ label("base:" ~ b) }}</option>{% endfor %}
+      </select></div>
+  {% endif %}
+  {% if "top" in fields %}
+    <div class="col-6 col-lg-1"><label class="form-label small mb-1" for="f-top">Categorias</label>
+      <select class="form-select form-select-sm" id="f-top" name="top">
+      {% for n in options.chart_sizes %}<option value="{{ n }}" {% if f.top == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select></div>
   {% endif %}
   {% if "colab_tipo" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-ct">Tipo de colaboração</label>
-      <select class="form-select" id="f-ct" name="colab_tipo"><option value="">Todos</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-ct">Tipo de colaboração</label>
+      <select class="form-select form-select-sm" id="f-ct" name="colab_tipo"><option value="">Todos</option>
       {% for c in ("DD", "DE", "EE") %}<option value="{{ c }}" {% if f.colab_tipo == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "min_obras" in fields %}
-    <div class="col-6 col-lg-2"><label class="form-label" for="f-mo">Mín. de obras por par</label>
-      <input class="form-control" id="f-mo" name="min_obras" type="number" min="1" max="999" value="{{ f.min_obras }}"></div>
+    <div class="col-6 col-lg-2"><label class="form-label small mb-1" for="f-mo">Mín. de obras por par</label>
+      <input class="form-control form-control-sm" id="f-mo" name="min_obras" type="number" min="1" max="999" value="{{ f.min_obras }}"></div>
   {% endif %}
   {% if "proj_natureza" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-pn">Natureza do projeto</label>
-      <select class="form-select" id="f-pn" name="proj_natureza"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-pn">Natureza do projeto</label>
+      <select class="form-select form-select-sm" id="f-pn" name="proj_natureza"><option value="">Todas</option>
       {% for n in options.project_natures %}<option value="{{ n }}" {% if f.proj_natureza == n %}selected{% endif %}>{{ label(n) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "proj_situacao" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-ps">Situação do projeto</label>
-      <select class="form-select" id="f-ps" name="proj_situacao"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-ps">Situação do projeto</label>
+      <select class="form-select form-select-sm" id="f-ps" name="proj_situacao"><option value="">Todas</option>
       {% for s in options.project_situations %}<option value="{{ s }}" {% if f.proj_situacao == s %}selected{% endif %}>{{ label(s) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "financiamento" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-fin">Financiamento</label>
-      <select class="form-select" id="f-fin" name="financiamento"><option value="">Todos</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-fin">Financiamento</label>
+      <select class="form-select form-select-sm" id="f-fin" name="financiamento"><option value="">Todos</option>
       {% for s in ("informado", "nao_informado") %}<option value="{{ s }}" {% if f.financiamento == s %}selected{% endif %}>{{ label(s) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "instituicao" in fields %}
-    <div class="col-sm-6 col-lg-3"><label class="form-label" for="f-inst">Instituição</label>
-      <select class="form-select" id="f-inst" name="instituicao"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="f-inst">Instituição</label>
+      <select class="form-select form-select-sm" id="f-inst" name="instituicao"><option value="">Todas</option>
       {% for i in options.institutions %}<option value="{{ i }}" {% if f.instituicao == i %}selected{% endif %}>{{ i }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "vinc_tipo" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-vt">Tipo de vínculo</label>
-      <select class="form-select" id="f-vt" name="vinc_tipo"><option value="">Todos</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-vt">Tipo de vínculo</label>
+      <select class="form-select form-select-sm" id="f-vt" name="vinc_tipo"><option value="">Todos</option>
       {% for k in options.job_kinds %}<option value="{{ k }}" {% if f.vinc_tipo == k %}selected{% endif %}>{{ label(k) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "vinc_situacao" in fields %}
-    <div class="col-sm-6 col-lg-3"><label class="form-label" for="f-vs">Situação do vínculo profissional</label>
-      <select class="form-select" id="f-vs" name="vinc_situacao"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="f-vs">Situação do vínculo profissional</label>
+      <select class="form-select form-select-sm" id="f-vs" name="vinc_situacao"><option value="">Todas</option>
       {% for s in options.job_situations %}<option value="{{ s }}" {% if f.vinc_situacao == s %}selected{% endif %}>{{ label(s) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "evt_categoria" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-ec">Categoria de evento</label>
-      <select class="form-select" id="f-ec" name="evt_categoria"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-ec">Categoria de evento</label>
+      <select class="form-select form-select-sm" id="f-ec" name="evt_categoria"><option value="">Todas</option>
       {% for c in options.event_categories %}<option value="{{ c }}" {% if f.evt_categoria == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "evt_forma" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-ef">Forma</label>
-      <select class="form-select" id="f-ef" name="evt_forma"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-ef">Forma</label>
+      <select class="form-select form-select-sm" id="f-ef" name="evt_forma"><option value="">Todas</option>
       {% for c in ("PARTICIPACAO", "ORGANIZACAO") %}<option value="{{ c }}" {% if f.evt_forma == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "intl_natureza" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-in">Natureza da atividade</label>
-      <select class="form-select" id="f-in" name="intl_natureza"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-in">Natureza da atividade</label>
+      <select class="form-select form-select-sm" id="f-in" name="intl_natureza"><option value="">Todas</option>
       {% for c in options.international_natures %}<option value="{{ c }}" {% if f.intl_natureza == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "pais" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-pais">País</label>
-      <select class="form-select" id="f-pais" name="pais"><option value="">Todos</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-pais">País</label>
+      <select class="form-select form-select-sm" id="f-pais" name="pais"><option value="">Todos</option>
       {% for c in options.countries %}<option value="{{ c }}" {% if f.pais == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "bolsa" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-bolsa">Bolsa</label>
-      <select class="form-select" id="f-bolsa" name="bolsa"><option value="">Todas</option>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-bolsa">Bolsa</label>
+      <select class="form-select form-select-sm" id="f-bolsa" name="bolsa"><option value="">Todas</option>
       {% for c in options.scholarship_statuses %}<option value="{{ c }}" {% if f.bolsa == c %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "matriz" in fields %}
-    <div class="col-6 col-lg-2"><label class="form-label" for="f-mx">Pesquisadores na matriz</label>
-      <select class="form-select" id="f-mx" name="matriz">
+    <div class="col-6 col-lg-2"><label class="form-label small mb-1" for="f-mx">Pesquisadores na matriz</label>
+      <select class="form-select form-select-sm" id="f-mx" name="matriz">
       {% for n in (10, 15, 20) %}<option value="{{ n }}" {% if f.matriz == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
       </select></div>
   {% endif %}
   {% if "referencia" in fields %}
-    <div class="col-sm-6 col-lg-2"><label class="form-label" for="f-ref">Data de referência</label>
-      <input class="form-control" id="f-ref" name="referencia" type="date" value="{{ reference.value.isoformat() }}"></div>
+    <div class="col-sm-6 col-lg-2"><label class="form-label small mb-1" for="f-ref">Data de referência</label>
+      <input class="form-control form-control-sm" id="f-ref" name="referencia" type="date" value="{{ reference.value.isoformat() }}"></div>
   {% endif %}
-    <div class="col-auto"><button class="btn btn-primary" type="submit">Aplicar</button>
-      <a class="btn btn-outline-secondary" href="{{ path }}">Limpar</a></div>
+    <div class="col-auto d-flex gap-2"><button class="btn btn-primary btn-sm" type="submit">Aplicar filtros</button>
+      <a class="btn btn-outline-secondary btn-sm" href="{{ path }}">Limpar</a></div>
   </div>
 </form>
 {%- endmacro %}
 
-{% macro active_filters(f, fields) -%}
+{% macro active_filters(f, fields, model=none) -%}
 {% set items = [] %}
+{% if "pesquisador" in fields and f.pesquisador and model %}{% set _ = items.append("Pesquisador(a): " ~ (model.persons[f.pesquisador].name or "(sem nome)")) %}{% endif %}
 {% if "q" in fields and f.q %}{% set _ = items.append("Nome contém “" ~ f.q ~ "”") %}{% endif %}
 {% if "perfil" in fields and f.perfil != "todos" %}{% set _ = items.append("Perfil: " ~ label(f.perfil)) %}{% endif %}
 {% if "atualizacao" in fields and f.atualizacao %}{% set _ = items.append("Atualização: " ~ label(f.atualizacao)) %}{% endif %}
 {% if "ano" in fields and f.ano %}{% set _ = items.append("Ingresso: " ~ label(f.ano)) %}{% endif %}
 {% if "nivel" in fields and f.nivel %}{% set _ = items.append("Nível: " ~ label(f.nivel, "level")) %}{% endif %}
 {% if "situacao" in fields and f.situacao %}{% set _ = items.append("Situação do vínculo: " ~ label(f.situacao)) %}{% endif %}
-{% if "orientador" in fields and f.orientador %}{% set _ = items.append("Orientador(a) #" ~ f.orientador) %}{% endif %}
+{% if "orientador" in fields and f.orientador and model %}{% set _ = items.append("Orientador(a): " ~ (model.persons[f.orientador].name or "(sem nome)")) %}{% endif %}
 {% if "form_categoria" in fields and f.form_categoria %}{% set _ = items.append("Formação: " ~ label(f.form_categoria)) %}{% endif %}
 {% if "form_status" in fields and f.form_status %}{% set _ = items.append("Situação da formação: " ~ label(f.form_status)) %}{% endif %}
 {% if "ori_categoria" in fields and f.ori_categoria %}{% set _ = items.append("Orientação: " ~ label(f.ori_categoria)) %}{% endif %}
 {% if "ori_situacao" in fields and f.ori_situacao %}{% set _ = items.append("Situação da orientação: " ~ label(f.ori_situacao)) %}{% endif %}
 {% if "prod_grupo" in fields and f.prod_grupo %}{% set _ = items.append("Tipo: " ~ label(f.prod_grupo)) %}{% endif %}
 {% if "prod_categoria" in fields and f.prod_categoria %}{% set _ = items.append("Categoria: " ~ label(f.prod_categoria)) %}{% endif %}
-{% if "periodo" in fields and f.has_period %}{% set _ = items.append("Período: " ~ (f.ano_ini or "…") ~ "–" ~ (f.ano_fim or "…")) %}{% endif %}
+{% if "periodo" in fields %}{% set _ = items.append("Período: " ~ f.period_label) %}{% endif %}
+{% if "base_ano" in fields %}{% set _ = items.append("Ano considerado: " ~ label("base:" ~ f.base_ano)) %}{% endif %}
 {% if "colab_tipo" in fields and f.colab_tipo %}{% set _ = items.append("Colaboração: " ~ label(f.colab_tipo)) %}{% endif %}
 {% if "min_obras" in fields and f.min_obras > 1 %}{% set _ = items.append("Mín. obras por par: " ~ f.min_obras) %}{% endif %}
 {% if "proj_natureza" in fields and f.proj_natureza %}{% set _ = items.append("Natureza: " ~ label(f.proj_natureza)) %}{% endif %}
@@ -272,15 +335,17 @@
 {% if "pais" in fields and f.pais %}{% set _ = items.append("País: " ~ label(f.pais)) %}{% endif %}
 {% if "bolsa" in fields and f.bolsa %}{% set _ = items.append("Bolsa: " ~ label(f.bolsa)) %}{% endif %}
 {% if "matriz" in fields and f.matriz != 15 %}{% set _ = items.append("Matriz: " ~ f.matriz ~ " pesquisadores") %}{% endif %}
-<p class="small mb-2" aria-live="polite"><strong>Filtros ativos:</strong>
-  {% if items %}{{ items | join("; ") }}{% else %}nenhum (universo completo){% endif %}.</p>
+<p class="active-filters small mb-3" aria-live="polite"><strong>Filtros ativos:</strong>
+  {% if items %}{{ items | join("; ") }}{% else %}nenhum (universo completo){% endif %}.{% if "periodo" not in fields and fields != ("referencia",) %} Sem recorte temporal: população completa.{% endif %}</p>
 {% if f.errors %}<div class="alert alert-warning py-2 small">Filtro(s) inválido(s) ignorado(s): {{ f.errors | join(", ") }}.</div>{% endif %}
 {%- endmacro %}
 
 {% macro context_bar(reference, config) -%}
-<p class="small text-body-secondary mb-2">Data de referência: <strong>{{ reference.value.isoformat() }}</strong> ({{ reference.source }}).
-  {{ config.message }}{% if config.official_name %} Instituição: {{ config.official_name }}.{% endif %}</p>
+<p class="context-line small mb-3">Data de referência: <strong>{{ reference.value.strftime("%d/%m/%Y") }}</strong> ({{ reference.source }}).
+  {% if config.official_name %}{{ config.official_name }}{% if config.acronym %} ({{ config.acronym }}){% endif %}{% if config.program_name %} · {{ config.program_name }}{% if config.program_acronym %} ({{ config.program_acronym }}){% endif %}{% endif %}.{% endif %}
+  <span class="text-nowrap">{{ config.message }}</span></p>
 {% if reference.warning %}<div class="alert alert-warning py-2 small">{{ reference.warning }}</div>{% endif %}
+{% if config.status != "loaded" %}<div class="alert alert-warning py-2 small">{{ config.message }} Classificações que dependem da instituição ficam indeterminadas.</div>{% endif %}
 {%- endmacro %}
 
 {% macro state_notice(state) -%}
@@ -309,8 +374,8 @@
   <thead><tr><th scope="col">Categoria</th><th scope="col">Curso</th><th scope="col">Instituição</th><th scope="col">País declarado</th><th scope="col" class="text-end">Início</th><th scope="col" class="text-end">Conclusão</th><th scope="col">Situação</th><th scope="col">Bolsa</th></tr></thead>
   <tbody>
   {% for e in items %}
-    <tr><td>{{ label(e.category) }}</td>
-      <td>{{ e.course_name or "—" }}</td><td>{{ e.institution_name or "—" }}</td><td>{{ label(e.institution_country or "PAIS_NAO_INFORMADO") }}</td>
+    <tr><td>{{ label(e.category) }}{% if e.modality %} <span class="badge text-bg-light">{{ label(e.modality) }}</span>{% endif %}{% if e.tag != e.category %}<br><span class="text-body-secondary small">original: {{ label(e.tag) }}</span>{% endif %}{% for a in e.areas %}<br><span class="text-body-secondary small">{{ label(a[0], "area") if a[0] else "" }}{% if a[1] %} › {{ a[1] }}{% endif %}</span>{% endfor %}</td>
+      <td>{{ e.course_name or "—" }}</td><td>{{ e.institution_name or "—" }}{% for x in e.partners %}<br><span class="text-body-secondary small">+ {{ x.name or "instituição" }} ({{ label(x.country or "PAIS_NAO_INFORMADO") }})</span>{% endfor %}</td><td>{{ label(e.institution_country or "PAIS_NAO_INFORMADO") }}</td>
       <td class="text-end">{{ e.start_year or "—" }}</td><td class="text-end">{{ e.end_year or "—" }}</td>
       <td>{{ label(e.status) }}{% if e.status in ("OUTRO",) %} <span class="small">({{ e.status_raw }})</span>{% endif %}</td>
       <td>{{ label(e.scholarship_status) }}{% if e.agency %} <span class="text-body-secondary">({{ e.agency }})</span>{% endif %}</td></tr>

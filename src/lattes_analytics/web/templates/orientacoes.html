@@ -1,10 +1,12 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars, supervision_table, relation_table, person_link, paged %}
+{% from "_ui.html" import card, bars, supervision_table, relation_table, person_link, paged, period_note %}
 {% block page %}
 {% set o = view.occurrences %}{% set pr = view.pairs %}{% set rel = view.relations %}{% set mu = view.multiple_advisors %}
 <div class="alert alert-info small">Registros curriculares abrangem toda a carreira do titular e não equivalem a orientações no programa.
   Ocorrência = registro individual no XML (bruto, sem deduplicação). Relação lógica = docente × vínculo. Par = docente × pessoa.
-  Filtros de categoria/situação/perfil/orientador recortam ocorrências; filtros de vínculo e orientador recortam relações e pares institucionais.</div>
+  Filtros de categoria/situação/perfil/orientador e o período recortam ocorrências; filtros de vínculo e orientador recortam relações e pares institucionais (sem recorte temporal).
+  No período, orientação concluída conta no ano declarado; em andamento, do ano declarado até a data de referência. Todas as categorias de orientação (inclusive iniciação científica) são mantidas.</div>
+{{ period_note(view.period) }}
 
 <section class="mb-4" aria-labelledby="t-occ">
   <h2 id="t-occ" class="h5">Ocorrências curriculares</h2>
@@ -18,9 +20,12 @@
     <thead><tr><th scope="col">Perfil</th><th scope="col">Categoria</th><th scope="col" class="text-end">Concluídas</th><th scope="col" class="text-end">Em andamento</th><th scope="col" class="text-end">Total</th></tr></thead>
     <tbody>{% for r in o.matrix %}<tr><td>{{ label(r.profile) }}</td><td>{{ label(r.category) }}</td><td class="text-end">{{ r.CONCLUIDA }}</td><td class="text-end">{{ r.EM_ANDAMENTO }}</td><td class="text-end">{{ r.total }}</td></tr>{% else %}<tr><td colspan="5" class="text-body-secondary">Nenhuma ocorrência no recorte.</td></tr>{% endfor %}</tbody>
   </table></div>
-  <div class="row">
-    <div class="col-lg-6">{{ bars("Identidade do orientando (ocorrências em currículos de docentes).", view.identity, value_label="Ocorrências") }}</div>
-    <div class="col-lg-6">{{ bars("Associação ao vínculo (ocorrências identificadas por ID).", view.links, value_label="Ocorrências") }}</div>
+  {% set by_cat = [] %}{% for r in o.matrix if r.profile == "docente" %}{% set _ = by_cat.append({"key": r.category, "CONCLUIDA": r.CONCLUIDA, "EM_ANDAMENTO": r.EM_ANDAMENTO, "total": r.total}) %}{% endfor %}
+  <div class="row g-3">
+    <div class="col-lg-6">{{ bars("Ocorrências em currículos de docentes; concluídas e em andamento são partes do total da categoria.", by_cat, value="total", columns=[("CONCLUIDA", "Concluídas"), ("EM_ANDAMENTO", "Em andamento")], value_label="Total", title="Por categoria e situação (docentes)", series=[("CONCLUIDA", "Concluídas"), ("EM_ANDAMENTO", "Em andamento")], stacked=True) }}</div>
+    <div class="col-lg-6">{{ bars("Ocorrências por ano declarado.", view.by_year, value_label="Ocorrências", title="Evolução anual das ocorrências") }}</div>
+    <div class="col-lg-6">{{ bars("Identidade do orientando (ocorrências em currículos de docentes).", view.identity, value_label="Ocorrências", title="Identidade do orientando") }}</div>
+    <div class="col-lg-6">{{ bars("Associação ao vínculo (ocorrências identificadas por ID).", view.links, value_label="Ocorrências", title="Associação ao vínculo") }}</div>
   </div>
 </section>
 
@@ -36,13 +41,19 @@
     {{ card("Pares candidatos nominais", pr.candidates, "não confirmados") }}
     {{ card("Pares por ID ∪ candidatos", pr.union, "sem duplicar pares") }}
   </div>
-  {{ bars("Relações por origem.", rel.by_origin, value_label="Relações") }}
+  {{ bars("Relações por origem.", rel.by_origin, value_label="Relações", title="Relações por origem") }}
   <p class="small">Estudantes com múltiplos docentes — institucional (CSV): <strong>{{ mu.institutional }}</strong>; curricular por ID: <strong>{{ mu.by_id }}</strong>; incluindo candidatos nominais: <strong>{{ mu.with_candidates }}</strong>. Estudantes com relação associada a vínculo: {{ rel.students }}.</p>
   {% set pg = paginate(rel.rows, "relacoes") %}{% call paged(pg) %}{{ relation_table("Relações associadas a vínculo (confirmadas) e suas evidências.", pg.items) }}{% endcall %}
 </section>
 
 <section class="mb-4" aria-labelledby="t-doc">
-  <h2 id="t-doc" class="h5">Por docente</h2>
+  <h2 id="t-doc" class="h5">Carga de orientação por docente</h2>
+  {% set by_persons = [] %}{% for r in view.per_faculty | sort(attribute="advisee_persons", reverse=True) if r.advisee_persons %}{% set _ = by_persons.append({"key": r.person.name or "(sem nome)", "count": r.advisee_persons}) %}{% endfor %}
+  {% set by_occ = [] %}{% for r in view.per_faculty | sort(attribute="occurrences", reverse=True) if r.occurrences %}{% set _ = by_occ.append({"key": r.person.name or "(sem nome)", "count": r.occurrences}) %}{% endfor %}
+  <div class="row g-3">
+    <div class="col-lg-6">{{ bars("Orientandos institucionais distintos (CSV) no recorte de vínculos." ~ (" Exibindo os " ~ filters.top ~ " primeiros de " ~ by_persons|length ~ " docentes." if by_persons|length > filters.top else ""), by_persons[:filters.top], value_label="Orientandos (pessoas)", title="Orientandos institucionais por docente") }}</div>
+    <div class="col-lg-6">{{ bars("Ocorrências curriculares no recorte (registros brutos do currículo do docente)." ~ (" Exibindo os " ~ filters.top ~ " primeiros de " ~ by_occ|length ~ " docentes." if by_occ|length > filters.top else ""), by_occ[:filters.top], value_label="Ocorrências", title="Ocorrências curriculares por docente") }}</div>
+  </div>
   {% set pg = paginate(view.per_faculty, "docentes") %}{% call paged(pg) %}
   <div class="table-responsive"><table class="table table-sm table-striped small">
     <caption>Orientandos institucionais (pessoas e vínculos no recorte), relações e ocorrências curriculares no recorte.</caption>

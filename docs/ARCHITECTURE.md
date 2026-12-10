@@ -1,5 +1,5 @@
 # Arquitetura — baseline 0.1.0
-Monólito modular Python 3.13, FastAPI/Uvicorn, Jinja2, Bootstrap 5 e JS modular, Plotly.js local, NetworkX para grafos, SQLite via sqlite3, defusedxml, Pydantic, Pandas somente se útil, OpenPyXL, pytest, Ruff, uv e Docker Compose. Fixar versões resolvidas em uv.lock e assets locais com licenças; sem CDN em runtime. Não usar SPA, Redis, microserviços ou PostgreSQL.
+Monólito modular Python 3.13, FastAPI/Uvicorn, Jinja2, Bootstrap 5 e JS modular, Chart.js local (LAT-06.2, em substituição ao Plotly.js previsto; versão e licença em `static/vendor/chartjs/`), NetworkX para grafos, SQLite via sqlite3, defusedxml, Pydantic, Pandas somente se útil, OpenPyXL, pytest, Ruff, uv e Docker Compose. Fixar versões resolvidas em uv.lock e assets locais com licenças; sem CDN em runtime. Não usar SPA, Redis, microserviços ou PostgreSQL.
 
 Fluxo: data/input (somente leitura) -> importador CSV/XML -> SQLite -> serviços analíticos SQL -> rotas FastAPI/templates -> navegador. Separar HTTP, lógica de negócio e SQL. Um container, um worker inicialmente, usuário não root, porta interna 8000, bind externo localhost, CPU 2 e memória 1 GiB inicialmente. Banco, logs e exportações persistem no host. Sem dados reais no build context, imagem ou Git. Sem acesso remoto por padrão; execução offline após build.
 

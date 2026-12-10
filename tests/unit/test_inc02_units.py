@@ -130,8 +130,13 @@ def test_reference_date_resolution():
 
 
 def test_institution_config_states(tmp_path):
-    missing = load_institution_config(tmp_path / "nao-existe.json")
+    # INC-05: sem arquivo no local padrão vale a configuração padrão (UNIFESP); caminho
+    # explicitamente exigido e ausente continua sinalizado como ausente.
+    missing = load_institution_config(tmp_path / "nao-existe.json", allow_default=False)
     assert missing.status == "missing" and not missing.loaded
+    default = load_institution_config(tmp_path / "nao-existe.json")
+    assert default.loaded and default.source == "padrão"
+    assert default.institution_matches("UNIFESP") and default.program_acronym == "PPG-PIT"
     bad = tmp_path / "bad.json"
     bad.write_text('{"institution": {}}')
     assert load_institution_config(bad).status == "invalid"

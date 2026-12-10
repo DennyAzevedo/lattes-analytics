@@ -86,6 +86,10 @@ CREATE TABLE academic_education (
     agency TEXT,
     advisor_name TEXT,
     advisor_lattes_id TEXT,
+    areas TEXT,                      -- INC-05: JSON das áreas declaradas (formação ou curso)
+    area_source TEXT CHECK (area_source IN ('FORMACAO', 'CURSO')),
+    partner_institutions TEXT,       -- INC-05: JSON de instituições adicionais declaradas
+    type_raw TEXT,                   -- INC-05: atributo TIPO-* original da formação
     xml_ref TEXT NOT NULL,
     UNIQUE (curriculum_id, xml_ref)
 );
@@ -136,6 +140,21 @@ CREATE TABLE professional_tasks (
     UNIQUE (curriculum_id, xml_ref)
 );
 CREATE INDEX idx_professional_tasks_researcher ON professional_tasks(researcher_id);
+
+-- INC-05: áreas de atuação gerais declaradas no currículo (DADOS-GERAIS/AREAS-DE-ATUACAO).
+-- Caracterizam a pessoa, não uma formação ou vínculo específico.
+CREATE TABLE research_areas (
+    id INTEGER PRIMARY KEY,
+    researcher_id INTEGER NOT NULL REFERENCES researchers(id),
+    curriculum_id INTEGER NOT NULL REFERENCES curricula(id),
+    major_area TEXT,
+    area TEXT,
+    subarea TEXT,
+    specialty TEXT,
+    xml_ref TEXT NOT NULL,
+    UNIQUE (curriculum_id, xml_ref)
+);
+CREATE INDEX idx_research_areas_researcher ON research_areas(researcher_id);
 
 -- Uma linha por ocorrência bruta (registro curricular). A deduplicação do INC-03 é calculada
 -- na camada analítica sobre estas ocorrências, preservando todas as origens.

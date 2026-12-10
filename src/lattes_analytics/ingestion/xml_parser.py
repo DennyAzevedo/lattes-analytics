@@ -5,10 +5,16 @@ DOI (INC-03) é preservado como valor original e normalizado apenas sintaticamen
 registrado se existir atributo explícito na fonte. Valores ausentes ficam None; nada é inferido.
 INC-04: país de instituição somente quando o próprio currículo o declara (INFORMACAO-ADICIONAL-
 INSTITUICAO, por código local); atividades da atuação profissional preservadas por categoria.
+INC-05: áreas do conhecimento somente quando declaradas na própria formação (AREAS-DO-CONHECIMENTO)
+ou no registro do curso pelo código local (INFORMACAO-ADICIONAL-CURSO); instituições parceiras da
+formação (ex.: sanduíche, cotutela) por atributos CODIGO/NOME-INSTITUICAO-*; áreas de atuação
+gerais do currículo (DADOS-GERAIS/AREAS-DE-ATUACAO) em registro próprio, nunca copiadas para a
+formação.
 """
 
 from __future__ import annotations
 
+import json
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from collections.abc import Iterable
@@ -228,6 +234,7 @@ class ParsedCurriculum:
     supervisions: list[Record] = field(default_factory=list)
     event_participations: list[Record] = field(default_factory=list)
     professional_tasks: list[Record] = field(default_factory=list)
+    research_areas: list[Record] = field(default_factory=list)
     replacement_char_count: int = 0
     ignored_supervision_children: int = 0
     section_counts: dict[str, int] = field(default_factory=dict)
@@ -321,14 +328,98 @@ def _institution_countries(root: ET.Element) -> dict[str, str]:
     return countries
 
 
-def _education(root: ET.Element, countries: dict[str, str]) -> list[Record]:
+_AREA_FIELDS = (
+    ("major_area", "NOME-GRANDE-AREA-DO-CONHECIMENTO"),
+    ("area", "NOME-DA-AREA-DO-CONHECIMENTO"),
+    ("subarea", "NOME-DA-SUB-AREA-DO-CONHECIMENTO"),
+    ("specialty", "NOME-DA-ESPECIALIDADE"),
+)
+
+
+def _area(attrs: dict[str, str]) -> dict[str, str | None] | None:
+    """Área declarada (grande área/área/subárea/especialidade); None se nada informado."""
+    values = {key: clean(attrs.get(name)) for key, name in _AREA_FIELDS}
+    return values if values["major_area"] or values["area"] else None
+
+
+def _declared_areas(elem: ET.Element) -> list[dict[str, str | None]]:
+    areas = []
+    for container in elem.findall("AREAS-DO-CONHECIMENTO"):
+        for child in container:
+            area = _area(child.attrib)
+            if area is not None and area not in areas:
+                areas.append(area)
+    return areas
+
+
+def _course_areas(root: ET.Element) -> dict[str, list[dict[str, str | None]]]:
+    """Código local do curso -> área declarada no registro do curso (INFORMACAO-ADICIONAL-CURSO)."""
+    areas: dict[str, list[dict[str, str | None]]] = {}
+    for elem in root.iter("INFORMACAO-ADICIONAL-CURSO"):
+        code = _first(elem.attrib, "CODIGO-CURSO")
+        area = _area(elem.attrib)
+        if code and area is not None:
+            areas.setdefault(code, [area])
+    return areas
+
+
+def _partner_institutions(attrs: dict[str, str], countries: dict[str, str]) -> list[Record]:
+    """Instituições adicionais declaradas na formação (CODIGO/NOME-INSTITUICAO-<sufixo>)."""
+    partners: list[Record] = []
+    suffixes = {
+        name.split("INSTITUICAO-", 1)[1]
+        for name in attrs
+        if name.startswith(("CODIGO-INSTITUICAO-", "NOME-INSTITUICAO-"))
+        and not name.endswith("-INGLES")
+    }
+    for suffix in sorted(suffixes):
+        code = clean(attrs.get(f"CODIGO-INSTITUICAO-{suffix}"))
+        name = clean(attrs.get(f"NOME-INSTITUICAO-{suffix}"))
+        if code or name:
+            partners.append(
+                {"role": suffix, "name": name, "code": code, "country": countries.get(code or "")}
+            )
+    return partners
+
+
+def _research_areas(root: ET.Element) -> list[Record]:
     records: list[Record] = []
+    for container in root.iter("AREAS-DE-ATUACAO"):
+        for ordinal, elem in enumerate(container, start=1):
+            area = _area(elem.attrib)
+            if area is None:
+                continue
+            seq = clean(elem.attrib.get("SEQUENCIA-AREA-DE-ATUACAO"))
+            records.append({**area, "xml_ref": _ref(elem.tag, ordinal, seq)})
+    return records
+
+
+def _education(
+    root: ET.Element,
+    countries: dict[str, str],
+    course_areas: dict[str, list[dict[str, str | None]]] | None = None,
+) -> list[Record]:
+    records: list[Record] = []
+    course_areas = course_areas or {}
     for container in root.iter("FORMACAO-ACADEMICA-TITULACAO"):
         for ordinal, elem in enumerate(container, start=1):
             a = elem.attrib
             seq = clean(a.get("SEQUENCIA-FORMACAO"))
+            areas, area_source = _declared_areas(elem), "FORMACAO"
+            if not areas and course_areas.get(_first(a, "CODIGO-CURSO") or ""):
+                areas, area_source = course_areas[_first(a, "CODIGO-CURSO") or ""], "CURSO"
+            partners = _partner_institutions(a, countries)
+            type_raw = next(
+                (clean(v) for k, v in a.items() if k.startswith("TIPO-") and clean(v)), None
+            )
             records.append(
                 {
+                    "areas": json.dumps(areas, ensure_ascii=False) if areas else None,
+                    "area_source": area_source if areas else None,
+                    "partner_institutions": json.dumps(partners, ensure_ascii=False)
+                    if partners
+                    else None,
+                    "type_raw": type_raw,
                     "level": elem.tag,
                     "institution_name": _first(a, "NOME-INSTITUICAO"),
                     "institution_code_local": _first(a, "CODIGO-INSTITUICAO"),
@@ -769,6 +860,7 @@ def extract_curriculum(root: ET.Element) -> ParsedCurriculum:
         clean(general.get("NOME-EM-CITACOES-BIBLIOGRAFICAS")) if general is not None else None
     )
     countries = _institution_countries(root)
+    course_areas = _course_areas(root)
     professional, projects, tasks = _professional_and_projects(root, countries)
     supervisions, ignored = _supervisions(root)
     return ParsedCurriculum(
@@ -776,7 +868,8 @@ def extract_curriculum(root: ET.Element) -> ParsedCurriculum:
         updated_at=updated_at,
         updated_raw=updated_raw,
         citation_names=citation,
-        education=_education(root, countries),
+        education=_education(root, countries, course_areas),
+        research_areas=_research_areas(root),
         professional=professional,
         professional_tasks=tasks,
         publications=_publications(root),

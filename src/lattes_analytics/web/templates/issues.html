@@ -1,27 +1,35 @@
 {% extends "base.html" %}
-{% from "_ui.html" import pager %}
+{% from "_ui.html" import pager, bars, card %}
 {% block title %}Problemas de qualidade — Lattes Analytics{% endblock %}
 {% block content %}
-<h1 class="h3">Problemas de qualidade da última importação</h1>
+<header class="page-header"><h1 class="page-title">Problemas de qualidade da última importação</h1>
+<p class="context-line small mb-3">Distribuição de toda a última importação; a tabela detalhada abaixo respeita os filtros.</p></header>
 {% if not has_database %}
 <div class="alert alert-secondary">Nenhuma base importada ainda.</div>
 {% else %}
-<form method="get" class="row g-2 align-items-end mb-3" aria-label="Filtros">
+{% set sev = {"error": 0, "warning": 0, "info": 0} %}{% for r in distribution %}{% for k in sev %}{% set _ = sev.update({k: sev[k] + r[k]}) %}{% endfor %}{% endfor %}
+<div class="row row-cols-1 row-cols-md-3 g-3 mb-3">
+  {{ card("Erros", sev.error, "problemas de gravidade erro") }}
+  {{ card("Atenção", sev.warning, "problemas de gravidade atenção", accent="muted") }}
+  {{ card("Informação", sev.info, "registros informativos", accent="muted") }}
+</div>
+{{ bars("Problemas por categoria, empilhados por gravidade (cada problema tem uma única gravidade).", distribution, columns=[("error", "Erro"), ("warning", "Atenção"), ("info", "Informação")], value_label="Problemas", title="Problemas por categoria e gravidade", series=[("error", "Erro", "danger"), ("warning", "Atenção", "warning"), ("info", "Informação", "neutral")], stacked=True) }}
+<form method="get" class="card card-body filters row g-2 align-items-end mb-3 mx-0" aria-label="Filtros">
   <div class="col-auto">
-    <label for="severidade" class="form-label">Gravidade</label>
-    <select id="severidade" name="severidade" class="form-select">
+    <label for="severidade" class="form-label small mb-1">Gravidade</label>
+    <select id="severidade" name="severidade" class="form-select form-select-sm">
       <option value="">Todas</option>
       {% for s in severities %}<option value="{{ s }}" {% if s == severity %}selected{% endif %}>{{ label(s) }}</option>{% endfor %}
     </select>
   </div>
   <div class="col-auto">
-    <label for="categoria" class="form-label">Categoria</label>
-    <select id="categoria" name="categoria" class="form-select">
+    <label for="categoria" class="form-label small mb-1">Categoria</label>
+    <select id="categoria" name="categoria" class="form-select form-select-sm">
       <option value="">Todas</option>
       {% for c in categories %}<option value="{{ c }}" {% if c == category %}selected{% endif %}>{{ label(c) }}</option>{% endfor %}
     </select>
   </div>
-  <div class="col-auto"><button class="btn btn-outline-primary" type="submit">Filtrar</button></div>
+  <div class="col-auto"><button class="btn btn-primary btn-sm" type="submit">Filtrar</button></div>
 </form>
 <p class="small">{{ page.total | num }} problema(s) no recorte. Códigos técnicos originais aparecem entre parênteses para rastreabilidade.</p>
 <div class="table-responsive" id="tabela-{{ page.key }}">

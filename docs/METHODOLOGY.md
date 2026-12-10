@@ -1,4 +1,4 @@
-# Metodologia — INC-02 a INC-04 (visão geral, perfis, formação, orientações, produção e trajetória)
+# Metodologia — INC-02 a INC-05 (visão geral, perfis, formação, orientações, produção, trajetória e exportações)
 
 Implementação: `src/lattes_analytics/analytics/` (`model.py` regras, `indicators.py` contagens,
 `filters.py` filtros). Cards, tabelas e gráficos usam as mesmas estruturas; não há lógica de
@@ -88,17 +88,41 @@ Ocorrências em currículos de discentes são contadas no perfil discente e não
 
 ## Formação acadêmica
 
-Cada filho de `FORMACAO-ACADEMICA-TITULACAO` do currículo associado é uma ocorrência. INC-04: o
-universo analítico é graduação em diante, por lista explícita de tags (`GRADUACAO`,
-`ESPECIALIZACAO`, `RESIDENCIA-MEDICA`, `MESTRADO`, `MESTRADO-PROFISSIONALIZANTE`, `DOUTORADO`,
-`POS-DOUTORADO`, `LIVRE-DOCENCIA`; `MBA` e `DOUTORADO-PROFISSIONAL` se a fonte trouxer tag
-própria — o Lattes registra MBA como especialização e não distingue doutorado profissional, e a
-modalidade não é inferida do nome do curso). Ensino fundamental/médio, técnico, aperfeiçoamento e
-tags não previstas ficam fora de indicadores, filtros, perfis e bolsas, sem opção para reativá-las;
-continuam importados e aparecem nas contagens brutas do diagnóstico de importação. Situação:
-`CONCLUIDO`, `EM_ANDAMENTO`, `INCOMPLETO`, `INTERROMPIDO`, `OUTRO`, `AUSENTE` (sem inferência por
-ano). Distribuições por instituição/curso (nome original; 25 maiores) e por ano de início e ano
-de conclusão, explicitamente rotulados.
+Cada filho de `FORMACAO-ACADEMICA-TITULACAO` do currículo associado é uma ocorrência.
+Classificação analítica definitiva (INC-05): graduação, especialização, residência médica,
+mestrado, mestrado profissional, doutorado, pós-doutorado e livre-docência. `MBA` integra
+**Especialização** e `DOUTORADO-PROFISSIONAL` integra **Doutorado** (nunca categorias próprias,
+nunca retirados do total da categoria). A modalidade é informação complementar: "MBA" pela tag
+própria; "Profissional" para doutorado pela tag própria, pelo atributo `TIPO-*` da formação ou
+pela palavra "profissional" no nome do curso. A tag original e o nome do curso são preservados e
+exibidos (tabelas, perfis e exportações). Ensino fundamental/médio, técnico, aperfeiçoamento,
+formação complementar e tags não previstas ficam fora de indicadores, filtros, perfis, bolsas e
+exportações, sem opção para reativá-las; continuam importados e nas contagens brutas do
+diagnóstico de importação. A restrição não afeta orientações (iniciação científica e demais
+categorias de orientação continuam nas orientações).
+
+Situação: `CONCLUIDO`, `EM_ANDAMENTO`, `INCOMPLETO`, `INTERROMPIDO`, `OUTRO`, `AUSENTE` (sem
+inferência por ano). Indicadores: nível × situação, situação, ano de início e de conclusão (série
+completa), grande área e área do conhecimento, formação nacional/internacional e áreas de atuação
+gerais. Rankings de instituições foram removidos das páginas analíticas; instituição e curso
+continuam nos registros detalhados, perfis e exportações, sem normalização de nomes.
+
+Áreas do conhecimento (INC-05): somente quando declaradas na própria formação
+(`AREAS-DO-CONHECIMENTO`) ou, na falta, no registro do curso do mesmo currículo
+(`INFORMACAO-ADICIONAL-CURSO`, pelo código local `CODIGO-CURSO`); a origem fica registrada. Sem
+declaração = "Não informada". Nada é deduzido do nome do curso, da instituição, da profissão ou
+da produção. Formação com duas áreas conta nas duas (não aditivo). As áreas de atuação gerais do
+currículo (`DADOS-GERAIS/AREAS-DE-ATUACAO`) aparecem em indicador separado e nunca são atribuídas
+às formações.
+
+Nacional/internacional: pelo país declarado da instituição da formação e das instituições
+adicionais declaradas na própria formação (`CODIGO/NOME-INSTITUICAO-<sufixo>`, por exemplo
+doutorado sanduíche ou cotutela). Exterior se algum país declarado for estrangeiro; Brasil se só
+houver Brasil; caso contrário, não informado.
+
+Base temporal: ano de início (padrão), ano de conclusão ou vigência (início a conclusão; em
+andamento declarado até a data de referência; sem término e sem "em andamento", só o início).
+Padrão do módulo: toda a trajetória.
 
 ## Atualização e qualidade
 
@@ -123,6 +147,13 @@ Categoria = tag original do XML; além das categorias mapeadas, todo item com `D
 `PRODUCAO-BIBLIOGRAFICA`, `PRODUCAO-TECNICA` ou `OUTRA-PRODUCAO/PRODUCAO-ARTISTICA-CULTURAL` é
 extraído com a própria tag (tipo bibliográfico, técnico ou artístico). `ORGANIZACAO-DE-EVENTO` e
 participações em eventos permanecem fora da produção. Tipos e categorias são exibidos separadamente.
+
+Aceitos e publicados (INC-05): continuam registros distintos e nunca são fundidos. Quando um
+artigo aceito tem publicação correspondente identificada (DOI igual ou título + autoria
+compatíveis, correspondência única), a obra é contada **uma vez, pela publicação**: o aceito sai
+das obras únicas, da colaboração e da internacionalização, mas permanece nas tabelas detalhadas e
+no perfil (sinalizado) e seu registro continua entre os registros brutos. Aceitos sem publicação
+correspondente são contados como aceitos.
 
 Deduplicação (camada analítica, determinística, sem similaridade textual nem serviço externo):
 1. DOI: valor original preservado; normalizado apenas sintaticamente (`10.<4-9 dígitos>/<sufixo>`,
@@ -169,7 +200,9 @@ obras únicas de cada par, diagonal "não se aplica", 5 classes de cor proporcio
 matriz e legenda de faixas; padrão 15 pesquisadores (10/15/20), escolhidos por mais obras
 compartilhadas, depois mais parceiros e nome, com aviso quando é subconjunto; (3) ranking por
 parceiros distintos (barras para os 10 primeiros, tabela paginada completa). A tabela de pares
-mantém todas as relações confirmadas do recorte.
+mantém todas as relações confirmadas do recorte. INC-05: as células mostram o número de obras,
+com escala sequencial opaca (legível na impressão) e cabeçalhos de coluna com nome abreviado
+(primeiro e último nome; nome completo na linha e na dica); a matriz respeita período e filtros.
 
 ## Projetos (INC-03)
 
@@ -192,12 +225,26 @@ ATUAL contradiz o término. Atividades (`ATIVIDADES-DE-*`, exceto participação
 associadas à atuação de origem. No filtro de período, sem término só o ano de início é ano
 conhecido de atuação. O perfil traz a trajetória em ordem cronológica.
 
+INC-05: indicadores por natureza da atividade (atividades associadas), tipo de vínculo,
+continuidade (atual explícita, anterior, continuidade não identificada), perfil, ano de início,
+atuação nacional/internacional (país declarado) e áreas de atuação gerais do currículo
+(caracterizam a pessoa, não o vínculo; o Lattes não declara área por vínculo). Vínculos,
+atividades e pessoas são unidades distintas e nunca somadas. Rankings de empregadores foram
+removidos; o filtro por instituição e os nomes originais permanecem. Setor (público, privado,
+acadêmico) não é inferido do nome.
+
 ## Eventos (INC-04)
 
 Participação (`PARTICIPACAO-EM-*`, outros eventos) e organização (`ORGANIZACAO-DE-EVENTO`) são
 registros curriculares distintos e nunca contam como publicação; trabalhos em anais são produção
 (INC-03) e aparecem só como referência. Evento distinto = mesmo nome normalizado, ano e local
 (país ou cidade); sem nome, ano ou local, o registro conta como evento próprio.
+
+INC-05: bancas examinadoras não são eventos. Ficam fora de indicadores, gráficos, filtros,
+internacionalização e exportações de eventos os registros com tag de banca e, no agrupador
+genérico `OUTRAS-PARTICIPACOES-EM-EVENTOS-CONGRESSOS`, os que declaram "banca" na natureza, no
+tipo, no nome ou no título; permanecem na base e o total excluído é exibido. Gráfico por país
+mostra só países estrangeiros; Brasil, exterior e não informado aparecem em quadro próprio.
 
 ## Internacionalização (INC-04)
 
@@ -209,14 +256,62 @@ nome de instituição, cidade, domínio, idioma ou nome de pessoa, nem consultad
 como declarados. Indicadores separados por natureza (formação, atuação, participação e
 organização de eventos, produção, projetos); ocorrências, pessoas e países contados à parte. País
 de publicação descreve o veículo e não comprova coautoria internacional; países divergentes entre
-registros da mesma obra ficam como "divergente". Sem mapas neste incremento.
+registros da mesma obra ficam como "divergente". Sem mapas.
+
+INC-05: a formação considera também as instituições adicionais declaradas na própria formação
+(sanduíche, cotutela), pelo código local do mesmo currículo; bancas não entram; aceitos com
+publicação correspondente são contados pela publicação. O gráfico principal mostra somente países
+estrangeiros; Brasil, país não informado e informação divergente são indicadores separados.
+"País não informado" não significa ausência de atividade internacional.
 
 ## Bolsas (INC-04)
 
 `FLAG-BOLSA` das formações elegíveis: SIM = com bolsa, NAO = explicitamente sem bolsa, ausente =
 não informada (não equivale a sem bolsa). Agência = `NOME-AGENCIA` original. Bolsas são registros
 curriculares: não são atribuídas ao vínculo institucional atual, não se confundem com
-financiamento de projeto e não têm valor, duração ou modalidade estimados.
+financiamento de projeto e não têm valor, duração ou modalidade estimados. INC-05: no recorte
+temporal vale a vigência declarada da formação relacionada (referência curricular, não data
+efetiva de recebimento).
+
+## Períodos (INC-05)
+
+Seletor único: últimos 5 anos-calendário (incluindo o ano da data de referência), últimos 4,
+quadriênio anterior, quadriênio atual, toda a trajetória e período personalizado (anos inicial e
+final editáveis; extremos podem ficar abertos). Os períodos relativos e os quadriênios são
+calculados a partir do ano da data de referência (quadriênios contados a partir de 2017: com
+referência em 2026, atual 2025–2028 e anterior 2021–2024). São conveniências de seleção e não
+reproduzem os critérios oficiais de avaliação.
+
+Padrões: últimos 5 anos em produção, colaboração, orientações, projetos, eventos, atuação,
+internacionalização e bolsas; população completa (sem recorte temporal) no painel, docentes,
+estudantes, cobertura e qualidade; toda a trajetória na formação e nos perfis.
+
+Semântica: ano da ocorrência para publicações e eventos; formação por início, conclusão ou
+vigência; projetos, vínculos profissionais e orientações por compatibilidade entre o período
+declarado e o selecionado (orientação concluída no ano declarado; em andamento do ano declarado
+até a referência; vínculo e projeto sem término contam só no ano de início, salvo indicador
+explícito de continuidade). Registros sem informação temporal suficiente ficam fora de qualquer
+período e são informados ("Período: … No período: X de Y registros …; Z sem informação temporal");
+aparecem em "Toda a trajetória". Séries anuais exibem todos os anos do período, inclusive zeros.
+Indicadores globais continuam rotulados e não variam com o período. Período e demais filtros são
+preservados na paginação e nas exportações.
+
+## Exportações e impressão (INC-05)
+
+CSV (por módulo; tabela principal ou `?tabela=<chave>`) e XLSX (módulo inteiro) usam o mesmo
+recorte da página — filtros válidos e período padrão do módulo — e **todos** os registros do
+recorte, não apenas a página exibida. CSV: UTF-8 com BOM, separador `;`, cabeçalhos em português,
+textos entre aspas (ID Lattes preservado como texto). XLSX (openpyxl, sem Pandas): planilha
+"Metodologia" (data de referência, período, filtros, universo, unidades, indicadores marcados
+como "Global (base completa)" ou "Recorte filtrado" e limitações), uma planilha por tabela com
+cabeçalho destacado, autofiltro, linha congelada, larguras ajustadas, números como números, datas
+como datas e ID Lattes como texto. Relatório consolidado (`/relatorio.xlsx`): planilha "Resumo" e
+as tabelas de todos os módulos exportáveis, cada um com seu período padrão. Somente campos
+pertinentes (sem CPF, contatos ou endereço). Textos da fonte iniciados por `=`, `+`, `-`, `@`,
+TAB ou CR recebem apóstrofo no CSV e são gravados explicitamente como texto no XLSX (nunca
+fórmula). Impressão: CSS de impressão e o recurso nativo do navegador, sem biblioteca de PDF;
+navegação, filtros, botões e paginação ficam ocultos; tabela paginada impressa informa que
+contém só a página atual e remete à exportação.
 
 ## Paginação (INC-04)
 
@@ -231,6 +326,10 @@ produzidas pela camada analítica e recortadas na apresentação.
 | Filtro | Afeta |
 |---|---|
 | Nome (`q`) | Listagens (substring do nome normalizado; não associa identidades) |
+| Pesquisador(a) (seletor por nome) | Pessoa da produção, projetos, formação, atuação, eventos, internacionalização e bolsas |
+| Período (`periodo`, `ano_ini`, `ano_fim`) | Ver "Períodos"; anos só valem no período personalizado |
+| Ano considerado (formação) | Início, conclusão ou vigência |
+| Categorias nos gráficos (10/15/20) | Somente gráficos categóricos extensos; a lista completa fica na tabela paginada e na exportação |
 | Perfil | População, cobertura, atualização, formação e ocorrências curriculares |
 | Ano de ingresso, nível, situação do vínculo | Vínculos, estudantes desses vínculos, relações e pares institucionais (todos no **mesmo** vínculo) |
 | Orientador | Vínculos com esse orientador no CSV; na visão de orientações, também o titular das ocorrências |
@@ -262,7 +361,7 @@ contêm nomes nem IDs.
 - Situação administrativa oficial não existe nas fontes; somente evidência curricular.
 - Associações XML dependem da configuração institucional e da grafia exata do curso (ou aliases).
 - Códigos de curso/instituição do Lattes não são usados para associação (namespace não comprovado).
-- Gráficos são barras SVG servidas localmente; Plotly.js não foi necessário neste incremento.
+- LAT-06.2: gráficos com Chart.js 4.6.3 servido localmente (`static/vendor/chartjs/`, licença MIT preservada), sem CDN. A especificação de cada gráfico é gerada no servidor (`web/charts.py`) a partir das mesmas linhas da tabela de dados que o acompanha; o navegador só aplica cores, eixos (sempre a partir de zero) e formatação pt-BR. Registros brutos e obras únicas aparecem como séries lado a lado, nunca empilhadas; empilhamento só para partes disjuntas de um mesmo total; rosca só até 6 categorias. Sem JavaScript, a tabela de dados de cada gráfico fica aberta.
 - INC-03: deduplicação calculada na consulta (com cache por versão do banco); esquema 3 adiciona
   `doi_raw`, `doi`, `qualis_raw`, `qualis_context` em `publications` e o tipo `artistic`.
 - Autores sem ID que coincidem só pelo nome não confirmam coautoria; obras realmente compartilhadas
@@ -273,6 +372,15 @@ contêm nomes nem IDs.
   segue a estrutura Lattes conhecida e foi validada apenas com fixtures sintéticas.
 - Grafias diferentes do mesmo país estrangeiro (ex.: nome e sigla) são exibidas separadamente;
   não há tabela de equivalência externa.
-- Heatmap e barras são HTML/SVG servidos localmente; NetworkX/Plotly não foram necessários.
+- Heatmap de colaboração continua em HTML/CSS com valores nas células; NetworkX/Plotly não foram necessários.
+- INC-05: esquema 5 adiciona em `academic_education` as áreas declaradas (`areas`, JSON, e
+  `area_source`), as instituições adicionais (`partner_institutions`, JSON) e o atributo
+  `TIPO-*` original (`type_raw`), além da tabela auxiliar `research_areas`. As estruturas
+  `AREAS-DO-CONHECIMENTO`, `INFORMACAO-ADICIONAL-CURSO`, `AREAS-DE-ATUACAO` e os atributos
+  `CODIGO/NOME-INSTITUICAO-<sufixo>` seguem a estrutura Lattes conhecida e foram validados apenas
+  com fixtures sintéticas; se ausentes na base real, as áreas ficam "Não informada" e a formação
+  fica com o país da instituição principal (resultado conservador).
+- Banca registrada em "outras participações" sem a palavra "banca" em natureza, tipo, nome ou
+  título não é reconhecida como banca.
 - Duas tabelas auxiliares foram adicionadas (`registry_update_dates`, `csv_quality`) e
   `supervisions` ganhou colunas (esquema 2); a semântica das 17 tabelas não mudou.

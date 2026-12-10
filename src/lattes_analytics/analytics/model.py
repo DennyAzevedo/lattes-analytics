@@ -19,6 +19,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from functools import cached_property
+from typing import Any
 
 from lattes_analytics.analytics.career import Career, build_career
 from lattes_analytics.analytics.context import InstitutionConfig
@@ -50,8 +51,8 @@ LEVEL_EDUCATION_TAGS: dict[str, frozenset[str]] = {
     "MESTRADO_ACADEMICO": frozenset({"MESTRADO"}),
     # Modalidade não informada: aceita as duas tags, mas exige correspondência única.
     "MESTRADO": frozenset({"MESTRADO", "MESTRADO-PROFISSIONALIZANTE"}),
-    "DOUTORADO_PROFISSIONAL": frozenset({"DOUTORADO"}),
-    "DOUTORADO": frozenset({"DOUTORADO"}),
+    "DOUTORADO_PROFISSIONAL": frozenset({"DOUTORADO", "DOUTORADO-PROFISSIONAL"}),
+    "DOUTORADO": frozenset({"DOUTORADO", "DOUTORADO-PROFISSIONAL"}),
     "POS_DOUTORADO": frozenset({"POS-DOUTORADO"}),
 }
 LEVEL_FAMILY = {
@@ -68,23 +69,30 @@ LEVEL_MODALITY = {
     "DOUTORADO_PROFISSIONAL": "PROFISSIONAL",
 }
 
-# INC-04 (§6): universo analítico de formação = graduação em diante, por lista explícita de tags.
-# MBA e doutorado profissional só são reconhecidos se a fonte trouxer tag própria (o Lattes
-# registra MBA como ESPECIALIZACAO); nada é inferido do nome do curso. As demais tags (ensino
+# INC-05 (§2): classificação analítica definitiva da formação (graduação em diante, por lista
+# explícita de tags). MBA integra Especialização e doutorado profissional integra Doutorado; a tag
+# original e o nome do curso são preservados para rastreabilidade. As demais tags (ensino
 # fundamental/médio, técnico, aperfeiçoamento, desconhecidas) ficam fora das telas acadêmicas,
 # mas permanecem no banco e nos diagnósticos de importação.
 EDUCATION_CATEGORIES = (
     "GRADUACAO",
     "ESPECIALIZACAO",
-    "MBA",
     "RESIDENCIA-MEDICA",
     "MESTRADO",
     "MESTRADO-PROFISSIONALIZANTE",
     "DOUTORADO",
-    "DOUTORADO-PROFISSIONAL",
     "POS-DOUTORADO",
     "LIVRE-DOCENCIA",
 )
+EDUCATION_TAG_CATEGORY = {
+    **{c: c for c in EDUCATION_CATEGORIES},
+    "MBA": "ESPECIALIZACAO",
+    "DOUTORADO-PROFISSIONAL": "DOUTORADO",
+}
+# Ordem de titulação (para "maior titulação" nas listagens).
+EDUCATION_RANK = {c: i for i, c in enumerate(EDUCATION_CATEGORIES)}
+MODALITY_PROFESSIONAL = "PROFISSIONAL"
+MODALITY_MBA = "MBA"
 OTHER_EDUCATION = "NAO_ELEGIVEL"
 # Bolsa declarada na formação (FLAG-BOLSA): SIM / NAO explícitos; ausência = não informada.
 SCHOLARSHIP_YES = "COM_BOLSA"
@@ -186,16 +194,59 @@ class Education:
     scholarship: int | None = None  # 1 / 0 / desconhecido
     agency: str | None = None
     xml_ref: str = ""
+    areas: list[tuple[str | None, str | None]] = field(default_factory=list)  # (grande área, área)
+    area_source: str | None = None  # FORMACAO | CURSO
+    partners: list[dict[str, Any]] = field(default_factory=list)
+    type_raw: str | None = None
 
     @property
     def eligible(self) -> bool:
         return self.category != OTHER_EDUCATION
 
     @property
+    def modality(self) -> str | None:
+        """Informação complementar, somente quando explícita na tag, no tipo ou no nome do curso."""
+        if self.tag == "MBA":
+            return MODALITY_MBA
+        if self.category == "DOUTORADO":
+            declared = f"{normalize_text(self.type_raw)} {normalize_text(self.course_name)}"
+            if self.tag == "DOUTORADO-PROFISSIONAL" or "profissional" in declared.split():
+                return MODALITY_PROFESSIONAL
+        return None
+
+    @property
+    def countries(self) -> list[str | None]:
+        """País da instituição principal e das instituições adicionais declaradas."""
+        return [self.institution_country] + [p.get("country") for p in self.partners]
+
+    def active_years(self, reference_year: int) -> tuple[int, int] | None:
+        """Intervalo curricular: início..conclusão; em andamento declarado vai até a referência.
+
+        Sem término e sem situação "em andamento", só o ano de início é conhecido.
+        """
+        if self.start_year is None:
+            return None
+        end = self.end_year
+        if end is None:
+            end = reference_year if self.status == "EM_ANDAMENTO" else self.start_year
+        return self.start_year, max(end, self.start_year)
+
+    @property
     def scholarship_status(self) -> str:
         if self.scholarship == 1:
             return SCHOLARSHIP_YES
         return SCHOLARSHIP_NO if self.scholarship == 0 else SCHOLARSHIP_UNKNOWN
+
+
+@dataclass
+class ResearchArea:
+    """Área de atuação geral do currículo (não pertence a uma formação ou vínculo)."""
+
+    researcher_id: int
+    major_area: str | None
+    area: str | None
+    subarea: str | None
+    specialty: str | None
 
 
 @dataclass
@@ -289,6 +340,7 @@ class Model:
     production: Production  # INC-03: obras únicas e ocorrências
     projects: Projects  # INC-03: projetos consolidados e registros
     career: Career  # INC-04: atuação profissional e eventos
+    research_areas: list[ResearchArea] = field(default_factory=list)  # INC-05
 
     @cached_property
     def enrollment_by_id(self) -> dict[int, Enrollment]:
@@ -298,6 +350,21 @@ class Model:
     def academic_educations(self) -> list[Education]:
         """Formações elegíveis (§6): única fonte para indicadores, filtros e perfis."""
         return [e for e in self.educations if e.eligible]
+
+    @cached_property
+    def highest_degree(self) -> dict[int, Education]:
+        """Maior formação elegível CONCLUÍDA declarada no Lattes, por pessoa (listagens)."""
+        best: dict[int, Education] = {}
+        for e in self.academic_educations:
+            if e.status != "CONCLUIDO":
+                continue
+            current = best.get(e.researcher_id)
+            if current is None or (EDUCATION_RANK[e.category], e.end_year or 0) > (
+                EDUCATION_RANK[current.category],
+                current.end_year or 0,
+            ):
+                best[e.researcher_id] = e
+        return best
 
 
 # --- Utilitários -----------------------------------------------------------------------------
@@ -414,7 +481,7 @@ def _load(conn: sqlite3.Connection) -> tuple[dict[int, Person], list[Enrollment]
             r["id"],
             r["researcher_id"],
             r["level"],
-            r["level"] if r["level"] in EDUCATION_CATEGORIES else OTHER_EDUCATION,
+            EDUCATION_TAG_CATEGORY.get(r["level"], OTHER_EDUCATION),
             r["institution_name"],
             r["course_name"],
             r["start_year"],
@@ -425,6 +492,10 @@ def _load(conn: sqlite3.Connection) -> tuple[dict[int, Person], list[Enrollment]
             r["scholarship"],
             r["agency"],
             r["xml_ref"],
+            [(a.get("major_area"), a.get("area")) for a in _json_list(r["areas"])],
+            r["area_source"],
+            _json_list(r["partner_institutions"]),
+            r["type_raw"],
         )
         for r in conn.execute(
             "SELECT e.*, i.name_original AS institution_name FROM academic_education e "
@@ -432,6 +503,20 @@ def _load(conn: sqlite3.Connection) -> tuple[dict[int, Person], list[Enrollment]
         )
     ]
     return persons, enrollments, educations
+
+
+def _json_list(raw: str | None) -> list[dict[str, Any]]:
+    if not raw:
+        return []
+    value = json.loads(raw)
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def _load_research_areas(conn: sqlite3.Connection) -> list[ResearchArea]:
+    return [
+        ResearchArea(r["researcher_id"], r["major_area"], r["area"], r["subarea"], r["specialty"])
+        for r in conn.execute("SELECT * FROM research_areas ORDER BY researcher_id, id")
+    ]
 
 
 def _load_supervisions(conn: sqlite3.Connection) -> list[Supervision]:
@@ -718,4 +803,5 @@ def build_model(conn: sqlite3.Connection, config: InstitutionConfig, reference: 
         build_production(conn, persons),
         build_projects(conn, persons),
         build_career(conn),
+        _load_research_areas(conn),
     )

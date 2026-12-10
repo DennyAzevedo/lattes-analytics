@@ -12,10 +12,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from lattes_analytics.analytics.career import BRAZIL, country_key, is_foreign
 from lattes_analytics.analytics.filters import NO_YEAR, Filters
 from lattes_analytics.analytics.model import (
     CONCLUDED,
     EDUCATION_CATEGORIES,
+    EDUCATION_RANK,
     EDUCATION_STATUSES,
     ID_MATCH,
     IDENTITY_STATUSES,
@@ -23,10 +25,13 @@ from lattes_analytics.analytics.model import (
     LEVELS,
     LINK_CONFIRMED,
     LINK_STATUSES,
+    MODALITY_MBA,
+    MODALITY_PROFESSIONAL,
     NAME_CANDIDATE,
     ORIGINS,
     SITUATIONS,
     UPDATE_BANDS,
+    Education,
     Enrollment,
     Model,
     Person,
@@ -34,6 +39,7 @@ from lattes_analytics.analytics.model import (
     update_age_days,
     update_band,
 )
+from lattes_analytics.analytics.periods import fill_years, period_summary
 from lattes_analytics.ingestion.text import normalize_text
 from lattes_analytics.ingestion.xml_parser import SUPERVISION_GROUPS
 
@@ -245,7 +251,15 @@ def _person_summary(model: Model, p: Person) -> dict[str, Any]:
         "person": p,
         "band": update_band(p, model.reference),
         "age_days": update_age_days(p, model.reference),
+        "highest": model.highest_degree.get(p.id),
     }
+
+
+def latest_enrollment(items: list[Enrollment]) -> Enrollment | None:
+    """Vínculo mais recente por ano de ingresso (resumo da listagem; detalhes no perfil)."""
+    if not items:
+        return None
+    return max(items, key=lambda e: (e.entry_year or 0, e.id))
 
 
 def faculty_rows(model: Model, f: Filters) -> list[dict[str, Any]]:
@@ -279,6 +293,7 @@ def student_rows(model: Model, f: Filters) -> list[dict[str, Any]]:
             {
                 **_person_summary(model, p),
                 "enrollments": mine,
+                "latest": latest_enrollment(mine),
                 "levels": sorted({e.level for e in mine}),
                 "situations": sorted({e.situation for e in mine}),
             }
@@ -372,9 +387,18 @@ def _students_with_multiple(pairs: set[tuple[int, int]]) -> int:
     return sum(1 for v in advisors.values() if len(v) > 1)
 
 
+def supervision_in_period(s: Supervision, f: Filters, reference_year: int) -> bool:
+    """Concluída: ano declarado. Em andamento (situação explícita): do ano declarado até a
+    data de referência. Sem ano, fica fora de qualquer período (contada à parte).
+    """
+    if s.situation == "EM_ANDAMENTO":
+        return f.overlaps(s.year, reference_year if s.year is not None else None)
+    return f.in_period(s.year)
+
+
 def supervision_view(model: Model, f: Filters) -> dict[str, Any]:
     persons = model.persons
-    occ = [
+    scoped = [
         s
         for s in model.supervisions
         if in_profile(persons[s.owner_id], f.perfil)
@@ -382,6 +406,7 @@ def supervision_view(model: Model, f: Filters) -> dict[str, Any]:
         and (f.ori_situacao is None or s.situation == f.ori_situacao)
         and (f.orientador is None or s.owner_id == f.orientador)
     ]
+    occ = [s for s in scoped if supervision_in_period(s, f, model.reference.year)]
     faculty_occ = [s for s in occ if persons[s.owner_id].is_faculty]
     matrix = []
     for profile, flag in (("docente", "is_faculty"), ("discente", "is_student")):
@@ -483,6 +508,21 @@ def supervision_view(model: Model, f: Filters) -> dict[str, Any]:
         "per_faculty": per_faculty,
         "not_confirmed": [_supervision_view(model, s) for s in not_confirmed],
         "not_confirmed_total": len(not_confirmed),
+        "occurrence_rows": [
+            _supervision_view(model, s)
+            for s in sorted(
+                occ,
+                key=lambda s: (persons[s.owner_id].sort_key, -(s.year or 0), s.id),
+            )
+        ],
+        "period": period_summary(f, scoped, occ, lambda s: s.year is None),
+        "by_year": fill_years(
+            [
+                {"key": y if y is not None else "sem-ano", "count": n}
+                for y, n in Counter(s.year for s in occ).items()
+            ],
+            f,
+        ),
     }
 
 
@@ -504,15 +544,65 @@ def _distribution(items: list[Any], key) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: (-r["occurrences"], str(r["key"])))
 
 
-def education_view(model: Model, f: Filters) -> dict[str, Any]:
+AREA_NOT_INFORMED = "AREA_NAO_INFORMADA"
+ORIGIN_BRAZIL = "BRASIL"
+ORIGIN_FOREIGN = "EXTERIOR"
+ORIGIN_NOT_INFORMED = "PAIS_NAO_INFORMADO"
+ORIGIN_DIVERGENT = "PAIS_DIVERGENTE"
+
+
+def education_origin(e: Education) -> str:
+    """Nacional/internacional somente pelo país declarado da instituição (e das parceiras)."""
+    keys = {country_key(c) for c in e.countries if c}
+    if any(is_foreign(k) for k in keys):
+        return ORIGIN_FOREIGN
+    if BRAZIL in keys:
+        return ORIGIN_BRAZIL
+    return ORIGIN_NOT_INFORMED
+
+
+def education_in_period(e: Education, f: Filters, reference_year: int) -> bool:
+    """Base temporal escolhida: ano de início, ano de conclusão ou vigência declarada."""
+    if f.base_ano == "conclusao":
+        return f.in_period(e.end_year)
+    if f.base_ano == "vigencia":
+        span = e.active_years(reference_year)
+        return f.overlaps(*span) if span else not f.has_period
+    return f.in_period(e.start_year)
+
+
+def education_year(e: Education, f: Filters) -> int | None:
+    return e.end_year if f.base_ano == "conclusao" else e.start_year
+
+
+def education_scope(model: Model, f: Filters, *, period: bool = True) -> list[Education]:
     persons = model.persons
-    eds = [
+    return [
         e
         for e in model.academic_educations
         if in_profile(persons[e.researcher_id], f.perfil)
+        and (f.pesquisador is None or e.researcher_id == f.pesquisador)
         and (f.form_categoria is None or e.category == f.form_categoria)
         and (f.form_status is None or e.status == f.form_status)
+        and (not period or education_in_period(e, f, model.reference.year))
     ]
+
+
+def _count(items: list[Any], key, person=lambda i: i.researcher_id) -> list[dict[str, Any]]:
+    groups: dict[Any, list[Any]] = defaultdict(list)
+    for item in items:
+        for k in key(item):
+            groups[k].append(item)
+    rows = [
+        {"key": k, "occurrences": len(v), "count": len(v), "persons": len({person(i) for i in v})}
+        for k, v in groups.items()
+    ]
+    return sorted(rows, key=lambda r: (-r["occurrences"], str(r["key"])))
+
+
+def education_view(model: Model, f: Filters) -> dict[str, Any]:
+    scoped = education_scope(model, f, period=False)
+    eds = [e for e in scoped if education_in_period(e, f, model.reference.year)]
     matrix = []
     for category in EDUCATION_CATEGORIES:
         items = [e for e in eds if e.category == category]
@@ -520,6 +610,8 @@ def education_view(model: Model, f: Filters) -> dict[str, Any]:
             "category": category,
             "occurrences": len(items),
             "persons": len({e.researcher_id for e in items}),
+            "professional": sum(1 for e in items if e.modality == MODALITY_PROFESSIONAL),
+            "mba": sum(1 for e in items if e.modality == MODALITY_MBA),
         }
         for status in EDUCATION_STATUSES:
             row[status] = sum(1 for e in items if e.status == status)
@@ -527,17 +619,57 @@ def education_view(model: Model, f: Filters) -> dict[str, Any]:
 
     def year_rows(attr: str) -> list[dict[str, Any]]:
         rows = _distribution(eds, lambda e: getattr(e, attr))
-        return sorted(rows, key=lambda r: (r["key"] is None, r["key"] or 0))
+        for r in rows:
+            r["count"] = r["occurrences"]
+        return fill_years(rows, f)
 
+    def areas(e: Education) -> set[str]:
+        return {a[0] or AREA_NOT_INFORMED for a in e.areas} or {AREA_NOT_INFORMED}
+
+    def detailed_areas(e: Education) -> set[tuple[str, str]]:
+        return {(a[0] or AREA_NOT_INFORMED, a[1]) for a in e.areas if a[1]}
+
+    origins = Counter(education_origin(e) for e in eds)
+    by_area = _count(eds, areas)
+    persons_in = {e.researcher_id for e in eds}
+    general = [a for a in model.research_areas if a.researcher_id in persons_in]
     return {
         "total": len(eds),
-        "persons": len({e.researcher_id for e in eds}),
+        "persons": len(persons_in),
         "matrix": matrix,
-        "by_institution": _distribution(eds, lambda e: e.institution_name)[:TOP_LIMIT],
-        "by_course": _distribution(eds, lambda e: e.course_name)[:TOP_LIMIT],
+        "by_status": _count(eds, lambda e: {e.status}),
         "by_start_year": year_rows("start_year"),
         "by_end_year": year_rows("end_year"),
-        "top_limit": TOP_LIMIT,
+        "by_area": by_area,
+        "by_area_detail": _count(eds, detailed_areas),
+        "area_informed": sum(1 for e in eds if e.areas),
+        "area_from_course": sum(1 for e in eds if e.area_source == "CURSO"),
+        "origins": [
+            {"key": k, "count": origins.get(k, 0)}
+            for k in (ORIGIN_BRAZIL, ORIGIN_FOREIGN, ORIGIN_NOT_INFORMED)
+        ],
+        "general_areas": _count(
+            general, lambda a: {a.major_area or AREA_NOT_INFORMED}, lambda a: a.researcher_id
+        ),
+        "general_persons": len({a.researcher_id for a in general}),
+        "rows": [
+            {"education": e, "person": model.persons[e.researcher_id]}
+            for e in sorted(
+                eds,
+                key=lambda e: (
+                    model.persons[e.researcher_id].sort_key,
+                    EDUCATION_RANK.get(e.category, 99),
+                    e.start_year or 0,
+                    e.id,
+                ),
+            )
+        ],
+        "period": period_summary(
+            f,
+            scoped,
+            eds,
+            lambda e: (e.end_year if f.base_ano == "conclusao" else e.start_year) is None,
+        ),
     }
 
 

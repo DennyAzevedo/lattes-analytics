@@ -1,18 +1,20 @@
 {% extends "_page.html" %}
 {% from "_ui.html" import person_link, update_cell, paged %}
 {% block page %}
-<p class="small">{{ rows | length | num }} estudante(s) no recorte. Com filtros de vínculo, aparecem somente estudantes com ao menos um vínculo que satisfaz todos os filtros simultaneamente.</p>
+<p class="small">{{ rows | length | num }} estudante(s) no recorte. Com filtros de vínculo, aparecem somente estudantes com ao menos um vínculo que satisfaz todos os filtros simultaneamente. Resumo pelo vínculo mais recente; demais vínculos e a formação completa ficam no perfil individual.</p>
 {% set pg = paginate(rows, "estudantes") %}{% call paged(pg) %}
 <div class="table-responsive">
 <table class="table table-sm table-striped align-middle">
-  <caption>Estudantes (ordem alfabética).</caption>
-  <thead><tr><th scope="col">Nome</th><th scope="col">ID Lattes</th><th scope="col">Atualização do currículo</th><th scope="col" class="text-end">Vínculos no recorte</th><th scope="col">Níveis</th><th scope="col">Situação curricular</th></tr></thead>
+  <caption>Estudantes (ordem alfabética). Situação curricular não é situação administrativa oficial.</caption>
+  <thead><tr><th scope="col">Nome</th><th scope="col">Vínculo (mais recente)</th><th scope="col">Situação curricular</th><th scope="col">Maior titulação (Lattes)</th><th scope="col">Atualização do currículo</th><th scope="col"><span class="visually-hidden">Perfil</span></th></tr></thead>
   <tbody>
-  {% for r in pg.items %}
-    <tr><td>{{ person_link(r.person, 'discente') }}</td><td>{{ r.person.lattes_id or "inválido/ausente" }}</td><td>{{ update_cell(r) }}</td>
-      <td class="text-end">{{ r.enrollments | length }}</td>
-      <td>{% for l in r.levels %}{{ label(l, "level") }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
-      <td>{% for s in r.situations %}{{ label(s) }}{% if not loop.last %}; {% endif %}{% endfor %}</td></tr>
+  {% for r in pg.items %}{% set e = r.latest %}
+    <tr><td>{{ person_link(r.person, 'discente') }}</td>
+      <td>{% if e %}{{ label(e.level, "level") }} · {{ e.entry_year or "ingresso ?" }}{% if r.enrollments | length > 1 %} <span class="badge text-bg-light">+{{ r.enrollments | length - 1 }}</span>{% endif %}{% else %}<span class="text-body-secondary">sem vínculo no recorte</span>{% endif %}</td>
+      <td>{{ label(e.situation) if e else "—" }}</td>
+      <td>{% if r.highest %}{{ label(r.highest.category) }}{% if r.highest.end_year %} ({{ r.highest.end_year }}){% endif %}{% else %}<span class="text-body-secondary">não informada</span>{% endif %}</td>
+      <td>{{ update_cell(r) }}</td>
+      <td class="d-print-none"><a class="btn btn-sm btn-outline-primary" href="/estudantes/{{ r.person.id }}">Perfil</a></td></tr>
   {% else %}
     <tr><td colspan="6" class="text-body-secondary">Nenhum estudante corresponde aos filtros.</td></tr>
   {% endfor %}

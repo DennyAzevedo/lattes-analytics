@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validação reprodutível (INC-01 a INC-04) em Docker usando SOMENTE dados sintéticos.
+# Validação reprodutível (INC-01 a INC-05) em Docker usando SOMENTE dados sintéticos.
 # Não lê data/ real: usa um diretório temporário via LATTES_DATA_ROOT e outra porta/projeto.
 # Uso: scripts/smoke-synthetic.sh [diretório-de-saída-da-evidência]
 set -uo pipefail
@@ -49,7 +49,7 @@ else
   # Fallback documentado: BuildKit sem DNS funcional no host (ver docs/OPERATIONS.md).
   echo "AC-01-compose  docker compose build falhou: $(grep -m1 -oE 'dns error|failed to lookup[^,]*' "$WORK/build-runtime.log" || echo 'ver log')" | tee -a "$LOG"
   docker build --network host --target runtime --build-arg APP_UID="$LATTES_UID" \
-    --build-arg APP_GID="$LATTES_GID" -t lattes-claude-app:0.4.0 "$ROOT" >"$WORK/build-runtime2.log" 2>&1
+    --build-arg APP_GID="$LATTES_GID" -t lattes-claude-app:0.5.1 "$ROOT" >"$WORK/build-runtime2.log" 2>&1
   record AC-01-alt "docker build --network host --target runtime (fallback)" $?
 fi
 echo "build_runtime_seconds=$(( $(date +%s) - b0 ))" >> "$LOG"
@@ -94,6 +94,19 @@ for page in /atuacao /eventos /internacionalizacao /bolsas; do
 done
 curl -fsS "$BASE/painel" | grep -q 'class="dropdown-menu"'
 record INC04-NAV "navegação agrupada em menus" $?
+# INC-05: exportações (CSV UTF-8 com BOM e ';', XLSX válido), relatório e configuração padrão.
+curl -fsS -o "$WORK/formacao.csv" "$BASE/exportar/formacao.csv" \
+  && head -c 3 "$WORK/formacao.csv" | od -An -tx1 | grep -q "ef bb bf" \
+  && head -1 "$WORK/formacao.csv" | grep -q '"Nome";"ID Lattes"'
+record INC05-CSV "exportação CSV (BOM, ponto e vírgula, cabeçalho pt-BR)" $?
+for target in /exportar/producao.xlsx /relatorio.xlsx; do
+  curl -fsS -o "$WORK/export.xlsx" "$BASE$target" && head -c 2 "$WORK/export.xlsx" | grep -q "PK"
+  record INC05-XLSX "GET $target (arquivo XLSX)" $?
+done
+curl -fsS "$BASE/producao" | grep -q "Período: Últimos 5 anos"
+record INC05-PERIOD "período padrão da produção: últimos 5 anos" $?
+curl -fsS "$BASE/painel" | grep -q "Configuração institucional"
+record INC05-CONFIG "configuração institucional exibida" $?
 curl -fsS "$BASE/producao" | grep -q "Não disponível na fonte"
 record INC03-QUALIS "produção: Qualis ausente na fonte sinalizado" $?
 curl -fsS "$BASE/painel" | grep -q "80,00%"
@@ -150,19 +163,19 @@ record AC-18b "dados preservados após down/up (novo container)" $?
 # 7. Métricas de recursos.
 cid=$(compose ps -q app)
 docker stats --no-stream --format 'mem_usage={{.MemUsage}} cpu={{.CPUPerc}}' "$cid" | tee -a "$LOG"
-docker image inspect lattes-claude-app:0.4.0 --format 'image_size_bytes={{.Size}}' | tee -a "$LOG"
+docker image inspect lattes-claude-app:0.5.1 --format 'image_size_bytes={{.Size}}' | tee -a "$LOG"
 docker inspect "$cid" --format 'nano_cpus={{.HostConfig.NanoCpus}} memory_bytes={{.HostConfig.Memory}} readonly_rootfs={{.HostConfig.ReadonlyRootfs}} ports={{json .HostConfig.PortBindings}}' | tee -a "$LOG"
 
 # 8. Importação sem rede (AC-19 parcial): container isolado com --network none.
 docker run --rm --network none --user "$LATTES_UID:$LATTES_GID" --read-only --tmpfs /tmp \
   -v "$WORK/data/input:/data/input:ro" -v "$WORK/data/storage:/data/storage" \
-  -v "$WORK/data/logs:/data/logs" lattes-claude-app:0.4.0 lattes-analytics import >/dev/null 2>&1
+  -v "$WORK/data/logs:/data/logs" lattes-claude-app:0.5.1 lattes-analytics import >/dev/null 2>&1
 record AC-19a "importação funciona sem rede (--network none)" $?
 
 # 8b. Páginas do INC-02 sem rede (AC02-26): app isolado com --network none.
 cid_off=$(docker run -d --network none --user "$LATTES_UID:$LATTES_GID" --read-only --tmpfs /tmp \
   -v "$WORK/data/input:/data/input:ro" -v "$WORK/data/storage:/data/storage" \
-  -v "$WORK/data/logs:/data/logs" lattes-claude-app:0.4.0)
+  -v "$WORK/data/logs:/data/logs" lattes-claude-app:0.5.1)
 ok=1
 for _ in $(seq 1 60); do
   if docker exec "$cid_off" python -c "import urllib.request as u; [u.urlopen('http://127.0.0.1:8000'+p, timeout=5) for p in ('/painel','/orientacoes','/formacao','/qualidade','/static/css/app.css')]" >/dev/null 2>&1; then ok=0; break; fi
@@ -172,7 +185,7 @@ docker rm -f "$cid_off" >/dev/null 2>&1
 record AC02-26 "páginas e assets servidos sem rede (--network none)" $ok
 
 # 9. Dados/SQLite fora da imagem e do Git.
-docker run --rm lattes-claude-app:0.4.0 sh -c 'test -z "$(find / -xdev \( -name "*.db" -o -name "*.xml" -path "*curriculos*" -o -name "estudantes.csv" \) 2>/dev/null)"'
+docker run --rm lattes-claude-app:0.5.1 sh -c 'test -z "$(find / -xdev \( -name "*.db" -o -name "*.xml" -path "*curriculos*" -o -name "estudantes.csv" \) 2>/dev/null)"'
 record AC-19b "imagem sem banco, CSVs ou XMLs" $?
 (cd "$ROOT" && test -z "$(git ls-files | grep -E '\.(db|sqlite3?)$|^data/input/.+\.(csv|xml)$|^data/(storage|exports|logs)/[^.]')")
 record AC-19c "Git sem dados, SQLite, logs ou exports" $?

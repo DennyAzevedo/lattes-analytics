@@ -17,12 +17,15 @@ from lattes_analytics.config import Settings
 from lattes_analytics.database.connection import SCHEMA_VERSION, read_connection
 from lattes_analytics.ingestion.importer import is_import_running, read_last_attempt, run_import
 from lattes_analytics.reporting.summary import collect_summary, latest_run
+from lattes_analytics.web.charts import chart_spec
 from lattes_analytics.web.labels import format_number, label
 from lattes_analytics.web.pagination import PROFILE_PAGE_SIZE, page_for, paginate
 
 logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-templates.env.globals.update(label=label, paginate=paginate, PROFILE_PAGE=PROFILE_PAGE_SIZE)
+templates.env.globals.update(
+    label=label, paginate=paginate, chart_spec=chart_spec, PROFILE_PAGE=PROFILE_PAGE_SIZE
+)
 templates.env.filters["num"] = format_number
 router = APIRouter()
 _ISSUES_COUNT_SQL = (
@@ -36,6 +39,24 @@ _ISSUES_SQL = (
     "LIMIT ? OFFSET ?"
 )
 _SEVERITIES = ("error", "warning", "info")
+_ISSUES_DISTRIBUTION_SQL = (
+    "SELECT category, severity, COUNT(*) FROM import_issues GROUP BY category, severity"
+)
+
+
+def _issue_distribution(conn: Any) -> list[dict[str, Any]]:
+    """Problemas por categoria e gravidade (toda a última importação, sem filtros)."""
+    rows: dict[str, dict[str, Any]] = {}
+    for category, severity, count in conn.execute(_ISSUES_DISTRIBUTION_SQL):
+        row = rows.setdefault(
+            category, {"key": category, "count": 0, **dict.fromkeys(_SEVERITIES, 0)}
+        )
+        if severity in _SEVERITIES:
+            row[severity] += count
+        row["count"] += count
+    return sorted(rows.values(), key=lambda r: (-r["count"], r["key"]))
+
+
 STATUS_LABELS = {
     "imported": "Importado",
     "parse_error": "XML malformado/ilegível",
@@ -121,8 +142,10 @@ def issues(
     severity = severidade if severidade in _SEVERITIES else None
     page = page_for(request.query_params, "problemas", 0)
     categories: list[str] = []
+    distribution: list[dict[str, Any]] = []
     with read_connection(settings.database_path) as conn:
         if conn is not None:
+            distribution = _issue_distribution(conn)
             params = (severity, severity, categoria or None, categoria or None)
             total = conn.execute(_ISSUES_COUNT_SQL, params).fetchone()[0]
             page = page_for(request.query_params, "problemas", total)
@@ -143,6 +166,7 @@ def issues(
             "category": categoria,
             "categories": categories,
             "severities": _SEVERITIES,
+            "distribution": distribution,
             "has_database": settings.database_path.is_file(),
         },
     )

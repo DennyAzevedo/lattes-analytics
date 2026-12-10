@@ -1,23 +1,74 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars %}
+{% from "_ui.html" import card, bars, top_bars, paged, period_note, person_link %}
 {% block page %}
+<div class="alert alert-info small">
+  Universo analítico: graduação, especialização (inclui MBA), residência médica, mestrado, mestrado profissional, doutorado (inclui doutorado profissional), pós-doutorado e livre-docência.
+  Ensino fundamental e médio, cursos técnicos, aperfeiçoamento, formação complementar e demais categorias não integram estas análises; os registros originais permanecem na base e no diagnóstico de <a href="/">importação</a>.
+  Área do conhecimento somente quando declarada na própria formação ou no registro do curso no currículo; nunca deduzida do nome do curso, da instituição ou da produção.
+</div>
+{{ period_note(view.period) }}
 <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
-  {{ card("Registros de formação", view.total, "ocorrências") }}
+  {{ card("Registros de formação", view.total, "ocorrências no recorte") }}
   {{ card("Pessoas distintas", view.persons, "com ao menos um registro") }}
+  {{ card("Com área informada", view.area_informed, (view.area_from_course | num) ~ " pelo registro do curso · de " ~ (view.total | num) ~ " registros", accent="teal") }}
+  {% for o in view.origins %}{% if o.key == "EXTERIOR" %}{{ card("Formação no exterior", o.count, "país declarado da instituição ou parceira", accent="teal") }}{% endif %}{% endfor %}
 </div>
-<div class="table-responsive"><table class="table table-sm small">
-  <caption>Formação por categoria e situação (ocorrências). Pessoas distintas por categoria não são aditivas.</caption>
-  <thead><tr><th scope="col">Categoria</th><th scope="col" class="text-end">Ocorrências</th><th scope="col" class="text-end">Pessoas</th>
-    {% for s in options.education_statuses %}<th scope="col" class="text-end">{{ label(s) }}</th>{% endfor %}</tr></thead>
-  <tbody>{% for r in view.matrix %}<tr><td>{{ label(r.category) }}</td><td class="text-end">{{ r.occurrences }}</td><td class="text-end">{{ r.persons }}</td>
-    {% for s in options.education_statuses %}<td class="text-end">{{ r[s] }}</td>{% endfor %}</tr>{% endfor %}</tbody>
-</table></div>
-<div class="row">
-  <div class="col-lg-6">{{ bars("Instituições (nome original; até " ~ view.top_limit ~ ").", view.by_institution, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
-  <div class="col-lg-6">{{ bars("Cursos (nome original; até " ~ view.top_limit ~ ").", view.by_course, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
-  <div class="col-lg-6">{{ bars("Por ANO DE INÍCIO.", view.by_start_year, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
-  <div class="col-lg-6">{{ bars("Por ANO DE CONCLUSÃO.", view.by_end_year, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências") }}</div>
+
+<section class="mb-4" aria-labelledby="t-nivel">
+  <h2 id="t-nivel" class="h5">Por nível e situação</h2>
+  <div class="row g-3">
+    <div class="col-lg-7">{{ bars("Ocorrências por categoria analítica (MBA incluído em especialização; doutorado profissional em doutorado).", view.matrix, key="category", value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências", title="Por nível de formação") }}</div>
+    <div class="col-lg-5">{{ bars("Cada registro tem uma única situação declarada.", view.by_status, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências", title="Por situação acadêmica", kind="doughnut") }}</div>
+  </div>
+  <details class="mb-3 full-list"><summary class="small">Tabela nível × situação (com modalidades)</summary>
+  <div class="table-responsive"><table class="table table-sm table-striped small">
+    <caption>Ocorrências por categoria analítica e situação. Pessoas distintas por categoria não são aditivas. Modalidade profissional e MBA são informações complementares já incluídas no total da categoria.</caption>
+    <thead><tr><th scope="col">Categoria</th><th scope="col" class="text-end">Ocorrências</th><th scope="col" class="text-end">Pessoas</th>
+      {% for s in options.education_statuses %}<th scope="col" class="text-end">{{ label(s) }}</th>{% endfor %}
+      <th scope="col" class="text-end">Modalidade profissional</th><th scope="col" class="text-end">MBA</th></tr></thead>
+    <tbody>{% for r in view.matrix %}<tr><td>{{ label(r.category) }}</td><td class="text-end">{{ r.occurrences | num }}</td><td class="text-end">{{ r.persons | num }}</td>
+      {% for s in options.education_statuses %}<td class="text-end">{{ r[s] | num }}</td>{% endfor %}
+      <td class="text-end">{{ r.professional | num if r.category == "DOUTORADO" else "—" }}</td><td class="text-end">{{ r.mba | num if r.category == "ESPECIALIZACAO" else "—" }}</td></tr>{% endfor %}</tbody>
+  </table></div></details>
+</section>
+
+<div class="row g-3">
+  <div class="col-lg-6">{{ bars("Ocorrências por ano de início da formação.", view.by_start_year, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências", title="Evolução por ano de início") }}</div>
+  <div class="col-lg-6">{{ bars("Ocorrências por ano de conclusão da formação.", view.by_end_year, value="occurrences", columns=[("persons", "Pessoas")], value_label="Ocorrências", title="Evolução por ano de conclusão") }}</div>
+  <div class="col-lg-6">{% set pg = paginate(view.by_area, "areas") %}{{ top_bars("Por grande área do conhecimento declarada (uma formação com duas áreas conta nas duas; “Não informada” em cinza).", view.by_area, filters.top, pg, ns="area", columns=[("persons", "Pessoas")], value_label="Ocorrências", category="Grande área", title="Por grande área do conhecimento") }}</div>
+  <div class="col-lg-6">{{ bars("Formação nacional e internacional (país declarado; sem país = não informado).", view.origins, value_label="Ocorrências", title="Nacional × internacional", kind="doughnut") }}</div>
+  <div class="col-lg-6">
+    {% set pg = paginate(view.by_area_detail, "areas-detalhe") %}{% call paged(pg) %}
+    <div class="table-responsive"><table class="table table-sm table-striped small">
+      <caption>Áreas do conhecimento declaradas (grande área › área).</caption>
+      <thead><tr><th scope="col">Grande área</th><th scope="col">Área</th><th scope="col" class="text-end">Ocorrências</th><th scope="col" class="text-end">Pessoas</th></tr></thead>
+      <tbody>{% for r in pg.items %}<tr><td>{{ label(r.key[0], "area") }}</td><td>{{ r.key[1] }}</td><td class="text-end">{{ r.occurrences | num }}</td><td class="text-end">{{ r.persons | num }}</td></tr>{% else %}<tr><td colspan="4" class="text-body-secondary">Nenhuma área declarada no recorte.</td></tr>{% endfor %}</tbody>
+    </table></div>{% endcall %}
+  </div>
 </div>
-<p class="small text-body-secondary">Universo analítico: formação de graduação em diante (graduação, especialização, MBA, residência médica, mestrado acadêmico e profissional, doutorado, pós-doutorado e livre-docência). Ensino fundamental e médio, cursos técnicos, aperfeiçoamento e demais formações não integram estas análises; contagens brutas de todas as categorias permanecem no diagnóstico de <a href="/">importação</a>. O Lattes não tem marcação própria para MBA (registrado como especialização) nem para doutorado profissional; a modalidade não é inferida do nome do curso.</p>
-<p class="small text-body-secondary">Desconhecido = campo ausente no XML; registros com campos ausentes não são excluídos. Situação não é inferida pelo ano.</p>
+
+<section class="mb-4" aria-labelledby="t-areas-gerais">
+  <h2 id="t-areas-gerais" class="h5">Áreas de atuação gerais declaradas no currículo</h2>
+  <p class="small">Indicador separado: áreas de atuação que a pessoa declara para o currículo como um todo (não são áreas das formações e não são atribuídas a elas). {{ view.general_persons | num }} pessoa(s) do recorte declaram ao menos uma.</p>
+  {% set pg = paginate(view.general_areas, "areas-gerais") %}{{ top_bars("Pessoas por grande área de atuação declarada.", view.general_areas, filters.top, pg, value="persons", ns="area", value_label="Pessoas", category="Grande área", title="Áreas de atuação gerais") }}
+</section>
+
+<section class="mb-4" aria-labelledby="t-registros">
+  <h2 id="t-registros" class="h5">Registros de formação no recorte</h2>
+  {% set pg = paginate(view.rows, "formacoes") %}{% call paged(pg) %}
+  <div class="table-responsive"><table class="table table-sm table-striped align-middle small">
+    <caption>Categoria analítica com a categoria original do Lattes, curso e instituição conforme declarados (sem normalização).</caption>
+    <thead><tr><th scope="col">Pessoa</th><th scope="col">Categoria</th><th scope="col">Curso</th><th scope="col">Instituição</th><th scope="col">País</th><th scope="col">Área</th><th scope="col" class="text-end">Início</th><th scope="col" class="text-end">Conclusão</th><th scope="col">Situação</th></tr></thead>
+    <tbody>{% for r in pg.items %}{% set e = r.education %}<tr>
+      <td>{{ person_link(r.person, 'docente' if r.person.is_faculty else 'discente') }}</td>
+      <td>{{ label(e.category) }}{% if e.modality %} <span class="badge text-bg-light">{{ label(e.modality) }}</span>{% endif %}{% if e.tag != e.category %}<br><span class="text-body-secondary">original: {{ label(e.tag) }}</span>{% endif %}</td>
+      <td>{{ e.course_name or "—" }}</td>
+      <td>{{ e.institution_name or "—" }}{% for x in e.partners %}<br><span class="text-body-secondary">+ {{ x.name or "instituição" }} ({{ label(x.country or "PAIS_NAO_INFORMADO") }})</span>{% endfor %}</td>
+      <td>{{ label(e.institution_country or "PAIS_NAO_INFORMADO") }}</td>
+      <td>{% for a in e.areas %}{{ label(a[0], "area") if a[0] else "" }}{% if a[1] %} › {{ a[1] }}{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}<span class="text-body-secondary">não informada</span>{% endfor %}</td>
+      <td class="text-end">{{ e.start_year or "—" }}</td><td class="text-end">{{ e.end_year or "—" }}</td><td>{{ label(e.status) }}</td></tr>
+    {% else %}<tr><td colspan="9" class="text-body-secondary">Nenhuma formação no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>{% endcall %}
+</section>
+<p class="small text-body-secondary">Desconhecido = campo ausente no XML; registros com campos ausentes não são excluídos. Situação não é inferida pelo ano. Rankings de instituições não são apresentados: os nomes originais aparecem nos registros, nos perfis e nas exportações.</p>
 {% endblock %}

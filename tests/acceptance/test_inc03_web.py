@@ -7,6 +7,8 @@ from inc02_helpers import client, imported, model_for, person_id
 from lattes_analytics.config import Settings
 from lattes_analytics.ingestion.importer import run_import
 
+DASH = "\u2013"
+
 
 def _app(data_dir, cvs=None):
     fx.write_inc03_dataset(data_dir, cvs)
@@ -41,7 +43,10 @@ def test_filters_are_applied_and_invalid_values_ignored(data_dir):
     page = http.get(
         "/producao", params={"ano_ini": "2028", "ano_fim": "2029", "prod_grupo": "technical"}
     )
-    assert "Período: 2028" in page.text and "Tipo: Produção técnica" in page.text
+    assert (
+        f"Período: Período personalizado (2028{DASH}2029)" in page.text
+        and "Tipo: Produção técnica" in page.text
+    )
     bad = http.get(
         "/producao",
         params={"ano_ini": "20x8", "prod_categoria": "<script>", "min_obras": "0"},

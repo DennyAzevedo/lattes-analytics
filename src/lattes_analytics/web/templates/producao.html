@@ -1,5 +1,5 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars, person_link, work_table, paged %}
+{% from "_ui.html" import card, bars, top_bars, person_link, work_table, paged, period_note %}
 {% block page %}
 {% set g = view.global %}{% set s = view.segment %}
 <div class="alert alert-info small">
@@ -12,7 +12,7 @@
   <h2 id="t-global" class="h5">Métricas globais <span class="small text-body-secondary">(não variam com filtros)</span></h2>
   <div class="row row-cols-2 row-cols-md-4 g-3 mb-2">
     {{ card("Registros brutos", g.raw, "ocorrências nos currículos") }}
-    {{ card("Obras únicas", g.unique, "após consolidação") }}
+    {{ card("Obras únicas", g.unique, "após consolidação; " ~ g.superseded ~ " aceito(s) representado(s) pela publicação") }}
     {{ card("Obras com mais de um registro", g.multi_source) }}
     {{ card("Obras compartilhadas", g.shared, "≥ 2 pesquisadores cadastrados confirmados") }}
     {{ card("Bibliográfica · técnica · artística", g.by_group.bibliographic ~ " · " ~ g.by_group.technical ~ " · " ~ g.by_group.artistic, "obras únicas por tipo") }}
@@ -20,29 +20,34 @@
     {{ card("Colisões de chave", g.collisions, "mesmo título/ano mantidos separados") }}
     {{ card("DOIs conflitantes", g.doi_conflicts, "não usados como evidência") }}
   </div>
-  {{ bars("Obras únicas por método de consolidação.", g.methods, value_label="Obras") }}
+  <details class="mb-2 full-list"><summary class="small">Obras únicas por método de consolidação</summary>
+  {{ bars("Obras únicas por método de consolidação.", g.methods, value_label="Obras", title="Método de consolidação") }}
+  </details>
 </section>
 
 <section class="mb-4" aria-labelledby="t-recorte">
   <h2 id="t-recorte" class="h5">Recorte selecionado</h2>
+  {{ period_note(s.period) }}
   <p class="small">Obras com ao menos um pesquisador da população selecionada ({{ s.population }} pessoa(s); filtros de ingresso, nível e orientador restringem a população a discentes com vínculo compatível).</p>
   <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
     {{ card("Obras únicas no recorte", s.unique) }}
-    {{ card("Registros brutos no recorte", s.raw, "de pessoas da população") }}
-    {{ card("Obras compartilhadas", s.shared, "≥ 2 pesquisadores cadastrados") }}
+    {{ card("Registros brutos no recorte", s.raw, "de pessoas da população", accent="muted") }}
+    {{ card("Obras compartilhadas (colaboração interna)", s.shared, "≥ 2 pesquisadores cadastrados", accent="teal") }}
     {{ card("Pessoas com produção", s.persons_with_production) }}
     {{ card("Bibliográfica · técnica · artística", s.by_group.bibliographic ~ " · " ~ s.by_group.technical ~ " · " ~ s.by_group.artistic) }}
-    {{ card("Artigos aceitos", s.accepted, s.accepted_linked ~ " com publicação correspondente (contados separadamente)") }}
-    {{ card("Sem informação temporal", s.without_year, "fora do período filtrado" if s.excluded_without_year else "obras sem ano no recorte") }}
+    {{ card("Artigos aceitos", s.accepted, "sem publicação correspondente identificada") }}
+    {{ card("Aceitos já publicados", s.accepted_linked, "contados uma vez, pela publicação") }}
   </div>
-  <div class="row">
-    <div class="col-lg-6">{{ bars("Obras únicas por categoria original do XML (registros brutos ao lado).", s.by_category, columns=[("raw", "Registros")], value_label="Obras") }}</div>
-    <div class="col-lg-6">{{ bars("Evolução temporal: obras únicas por ano da produção (colunas por tipo; sem ano ao final).", s.by_year, columns=[("bibliographic", "Bibliog."), ("technical", "Técnica"), ("artistic", "Artística"), ("raw", "Registros")], value_label="Obras") }}</div>
+  <div class="row g-3">
+    <div class="col-lg-6">{{ bars("Obras únicas por ano da produção, empilhadas por tipo (cada obra tem um único tipo); registros brutos somente na tabela; sem ano ao final.", s.by_year, columns=[("bibliographic", "Bibliog."), ("technical", "Técnica"), ("artistic", "Artística"), ("raw", "Registros")], value_label="Obras", title="Evolução anual por natureza da produção", series=[("bibliographic", "Bibliográfica"), ("technical", "Técnica"), ("artistic", "Artística")], stacked=True) }}</div>
+    <div class="col-lg-6">{{ top_bars("Obras únicas e registros brutos por categoria original do XML (unidades distintas, lado a lado; não se somam).", s.by_category, filters.top, paginate(s.by_category, "categorias"), columns=[("raw", "Registros")], value_label="Obras", title="Por categoria: obras únicas × registros brutos", series=[("count", "Obras únicas"), ("raw", "Registros brutos")]) }}</div>
   </div>
 </section>
 
 <section class="mb-4" aria-labelledby="t-docentes">
   <h2 id="t-docentes" class="h5">Produção por docente</h2>
+  {% set rank = [] %}{% for r in view.faculty | sort(attribute="count", reverse=True) if r.count %}{% set _ = rank.append({"key": r.person.name or "(sem nome)", "count": r.count, "shared": r.shared}) %}{% endfor %}
+  {{ bars("Obras únicas com o docente confirmado e, ao lado, quantas delas são compartilhadas com outros pesquisadores cadastrados (subconjunto, não soma)." ~ (" Exibindo os " ~ filters.top ~ " primeiros de " ~ rank|length ~ " docentes." if rank|length > filters.top else ""), rank[:filters.top], columns=[("shared", "Compartilhadas")], value_label="Obras", title="Principais docentes por obras únicas", series=[("count", "Obras únicas"), ("shared", "Compartilhadas")]) }}
   {% set pg = paginate(view.faculty, "docentes") %}{% call paged(pg) %}
   <div class="table-responsive"><table class="table table-sm table-striped small">
     <caption>Obras únicas com o docente confirmado (titular do registro ou coautor por ID). Totais por pessoa não são aditivos (obras compartilhadas).</caption>

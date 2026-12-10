@@ -121,6 +121,8 @@ class Task:
 # --- Eventos ----------------------------------------------------------------------------------
 
 ORGANIZATION_TAG = "ORGANIZACAO-DE-EVENTO"
+OTHER_EVENT_TAG = "OUTRAS-PARTICIPACOES-EM-EVENTOS-CONGRESSOS"
+_BOARD_WORDS = frozenset({"banca", "bancas"})
 PARTICIPATION = "PARTICIPACAO"
 ORGANIZATION = "ORGANIZACAO"
 EVENT_FORMS = (PARTICIPATION, ORGANIZATION)
@@ -139,6 +141,23 @@ class EventRecord:
     title: str | None
     participation_type: str | None
     xml_ref: str
+    nature: str | None = None
+
+    @property
+    def is_examination_board(self) -> bool:
+        """Banca examinadora (não é evento): tag própria de banca ou, no agrupador genérico de
+        "outras participações", natureza/tipo/nome/título que declaram explicitamente "banca".
+        """
+        if "BANCA" in self.category:
+            return True
+        if self.category != OTHER_EVENT_TAG:
+            return False
+        declared = " ".join(
+            normalize_text(v)
+            for v in (self.nature, self.participation_type, self.name, self.title)
+            if v
+        )
+        return bool(_BOARD_WORDS & set(declared.split()))
 
     @property
     def form(self) -> str:
@@ -173,8 +192,17 @@ class Career:
         return index
 
     @cached_property
+    def event_records(self) -> list[EventRecord]:
+        """Universo dos indicadores de eventos (INC-05 §6): sem bancas examinadoras."""
+        return [e for e in self.events if not e.is_examination_board]
+
+    @cached_property
+    def board_records(self) -> list[EventRecord]:
+        return [e for e in self.events if e.is_examination_board]
+
+    @cached_property
     def countries(self) -> set[str]:
-        return {j.country for j in self.jobs} | {e.country for e in self.events}
+        return {j.country for j in self.jobs} | {e.country for e in self.event_records}
 
 
 def build_career(conn: sqlite3.Connection) -> Career:
@@ -231,6 +259,7 @@ def build_career(conn: sqlite3.Connection) -> Career:
             title=r["title"],
             participation_type=r["participation_type"],
             xml_ref=r["xml_ref"],
+            nature=r["nature"],
         )
         for r in conn.execute(
             "SELECT p.*, e.name, e.year, e.country, e.city, c.file_name "

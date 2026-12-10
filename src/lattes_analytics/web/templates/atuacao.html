@@ -1,5 +1,5 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import card, bars, person_link, paged, job_table %}
+{% from "_ui.html" import card, bars, top_bars, person_link, paged, job_table, period_note %}
 {% block page %}
 {% set c = view.cards %}
 <div class="alert alert-info small">
@@ -8,32 +8,26 @@
   “Atual” somente quando a fonte traz indicador explícito; vínculo sem data de término <strong>não</strong> é considerado ativo.
   Com período filtrado, um vínculo sem término informado só conta no seu ano de início.
 </div>
+{{ period_note(view.period) }}
 <div class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3 mb-3">
-  {{ card("Vínculos profissionais", c.occurrences, "ocorrências") }}
+  {{ card("Vínculos profissionais", c.occurrences, "ocorrências de vínculo") }}
+  {{ card("Atividades profissionais", c.tasks, "ocorrências de atividade (outra unidade)", accent="teal") }}
   {{ card("Pessoas distintas", c.persons, "de " ~ (c.population | num) ~ " no perfil") }}
-  {{ card("Instituições distintas", c.institutions, "nome original") }}
-  {{ card("Atuais (indicados na fonte)", c.current) }}
-  {{ card("Sem término informado", c.no_end, "situação não determinada") }}
-  {{ card("Sem ano de início", c.without_start, "fora do período filtrado" if c.excluded_without_start else "no recorte") }}
+  {{ card("Atuais (indicados na fonte)", c.current, "vínculos") }}
+  {{ card("Sem término informado", c.no_end, "continuidade não identificada", accent="muted") }}
+  {{ card("Instituições distintas", c.institutions, "nome original", accent="muted") }}
 </div>
-<div class="row">
-  <div class="col-lg-6">{{ bars("Situação do vínculo profissional (na data de referência).", view.by_situation, columns=[("persons", "Pessoas")], value_label="Vínculos") }}</div>
-  <div class="col-lg-6">{{ bars("Tipo de vínculo declarado (valor original).", view.by_type, columns=[("persons", "Pessoas")], value_label="Vínculos") }}</div>
-  <div class="col-lg-6">{{ bars("Distribuição por perfil acadêmico (pessoas com os dois papéis aparecem nos dois).", view.by_profile, columns=[("persons", "Pessoas"), ("current", "Atuais")], value_label="Vínculos") }}</div>
-  <div class="col-lg-6">{{ bars("Instituições com mais vínculos (até 15 de " ~ (view.institutions_total | num) ~ ").", view.by_institution, columns=[("persons", "Pessoas")], value_label="Vínculos") }}</div>
-  <div class="col-lg-6">{{ bars("Vínculos por ano de início.", view.by_start_year, columns=[("persons", "Pessoas")], value_label="Vínculos") }}</div>
-  <div class="col-lg-6">{{ bars("Atividades associadas às atuações dos vínculos do recorte (" ~ (view.tasks_total | num) ~ " registros).", view.tasks, columns=[("persons", "Pessoas")], value_label="Atividades") }}</div>
+<p class="small">Vínculos e atividades são unidades diferentes e nunca são somados. Instituições aparecem com o nome original nos registros e na exportação; setor (público, privado, acadêmico) não é inferido do nome.</p>
+<div class="row g-3">
+  <div class="col-lg-6">{{ top_bars("Natureza da atividade profissional (atividades associadas às atuações do recorte).", view.tasks, filters.top, paginate(view.tasks, "atividades"), columns=[("persons", "Pessoas")], value_label="Atividades", category="Natureza", title="Por natureza da atividade") }}</div>
+  <div class="col-lg-6">{{ top_bars("Tipo de vínculo declarado (valor original).", view.by_type, filters.top, paginate(view.by_type, "tipos"), columns=[("persons", "Pessoas")], value_label="Vínculos", category="Tipo", title="Por tipo de vínculo") }}</div>
+  <div class="col-lg-6">{{ bars("Continuidade na data de referência (atual somente com indicador explícito; cada vínculo em uma única classe).", view.by_continuity, columns=[("persons", "Pessoas")], value_label="Vínculos", title="Continuidade profissional", kind="doughnut") }}</div>
+  <div class="col-lg-6">{{ bars("Situação detalhada do vínculo na data de referência.", view.by_situation, columns=[("persons", "Pessoas")], value_label="Vínculos", title="Situação detalhada do vínculo") }}</div>
+  <div class="col-lg-12">{{ bars("Vínculos por ano de início (todos os anos do período).", view.by_start_year, columns=[("persons", "Pessoas")], value_label="Vínculos", title="Evolução temporal (ano de início)") }}</div>
+  <div class="col-lg-6">{{ bars("Atuação nacional ou internacional (país declarado da instituição).", view.by_origin, columns=[("persons", "Pessoas")], value_label="Vínculos", title="Nacional × internacional") }}</div>
+  <div class="col-lg-6">{{ bars("Por perfil acadêmico (pessoas com os dois papéis aparecem nos dois).", view.by_profile, columns=[("persons", "Pessoas"), ("current", "Atuais")], value_label="Vínculos", title="Por perfil acadêmico") }}</div>
+  <div class="col-lg-12">{{ top_bars("Áreas de atuação gerais declaradas no currículo pelas " ~ (view.area_persons | num) ~ " pessoa(s) com área informada (caracterizam a pessoa, não um vínculo).", view.areas, filters.top, paginate(view.areas, "areas"), value="persons", ns="area", value_label="Pessoas", category="Grande área", title="Áreas de atuação gerais") }}</div>
 </div>
-
-<section class="mb-4" aria-labelledby="t-inst">
-  <h2 id="t-inst" class="h5">Instituições</h2>
-  {% set pg = paginate(view.institution_rows, "instituicoes") %}{% call paged(pg) %}
-  <div class="table-responsive"><table class="table table-sm table-striped small">
-    <caption>Todas as instituições de atuação do recorte (nome original declarado).</caption>
-    <thead><tr><th scope="col">Instituição</th><th scope="col" class="text-end">Vínculos</th><th scope="col" class="text-end">Pessoas</th></tr></thead>
-    <tbody>{% for r in pg.items %}<tr><td>{{ r.key }}</td><td class="text-end">{{ r.count | num }}</td><td class="text-end">{{ r.persons | num }}</td></tr>{% else %}<tr><td colspan="3" class="text-body-secondary">Nenhuma.</td></tr>{% endfor %}</tbody>
-  </table></div>{% endcall %}
-</section>
 
 <section class="mb-4" aria-labelledby="t-pessoas">
   <h2 id="t-pessoas" class="h5">Por pesquisador(a)</h2>

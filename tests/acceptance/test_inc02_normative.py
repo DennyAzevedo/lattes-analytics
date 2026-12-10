@@ -142,7 +142,7 @@ def test_pages_render_with_expected_content(normative):
     painel = c.get("/painel")
     assert painel.status_code == 200
     assert "80,00%" in painel.text and "66,67%" in painel.text
-    assert "Data de referência: <strong>2030-01-01</strong>" in painel.text
+    assert "Data de referência: <strong>01/01/2030</strong>" in painel.text
     s2 = person_id(model, S2)
     profile = c.get(f"/estudantes/{s2}")
     assert profile.status_code == 200 and "sem currículo associado" in profile.text
