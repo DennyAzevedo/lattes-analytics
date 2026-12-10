@@ -26,7 +26,7 @@ servidores DNS IPv6 inalcançáveis. Contorno sem alterar a configuração do Do
 
 ```bash
 docker build --network host --target runtime \
-  --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) -t lattes-claude-app:0.1.0 .
+  --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) -t lattes-claude-app:0.2.0 .
 docker compose up -d --no-build
 ```
 
@@ -42,7 +42,9 @@ docker compose exec app lattes-analytics import          # resumo agregado; exit
 docker compose exec app lattes-analytics summary         # contagens agregadas da base publicada (JSON)
 ```
 
-A interface também tem o botão **Importar/Reimportar dados** (POST com verificação de origem). A
+A interface também tem o botão **Importar/Reimportar dados** (POST; recusado apenas quando o
+navegador indica outro site — `Sec-Fetch-Site: cross-site` ou `Origin` de outro host; `Origin: null`,
+enviado por causa de `Referrer-Policy: no-referrer`, é aceito). A
 exclusão mútua entre CLI e web é garantida por `flock` em `data/storage/.import.lock`.
 
 Cada importação reconstrói a base inteira num arquivo temporário em `data/storage/`, verifica

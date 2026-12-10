@@ -451,23 +451,25 @@ def read_csv(path: Path, spec: CsvSpec, override: dict[str, str] | None = None) 
                         f"Linha com {len(record)} campos; cabeçalho tem {len(header)}.",
                     )
                 )
-            values: dict[str, str | None] = {}
+            # U+FFFD em TODAS as colunas da linha (inclusive não usadas pela persistência).
             row_chars = 0
-            for name, idx in columns.items():
-                cell = record[idx] if idx < len(record) else None
+            for idx, cell in enumerate(record):
                 if has_replacement_char(cell):
-                    row_chars += cell.count(REPLACEMENT_CHAR)  # type: ignore[union-attr]
+                    row_chars += cell.count(REPLACEMENT_CHAR)
+                    column = header[idx] if idx < len(header) else f"coluna {idx + 1}"
                     table.issues.append(
                         Issue(
                             f"csv:{spec.key}",
-                            f"{path.name}:{line}:{header[idx]}",
+                            f"{path.name}:{line}:{column}",
                             "replacement_character",
                             "warning",
                             "Valor contém U+FFFD (caractere de substituição); "
                             "mantido sem correção.",
                         )
                     )
-                values[name] = clean(cell)
+            values: dict[str, str | None] = {}
+            for name, idx in columns.items():
+                values[name] = clean(record[idx] if idx < len(record) else None)
             if row_chars:
                 table.rows_with_replacement += 1
                 table.data_replacement_chars += row_chars

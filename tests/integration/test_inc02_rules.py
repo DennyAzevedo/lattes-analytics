@@ -603,6 +603,34 @@ def test_update_bands_boundaries_and_reference_change_ac02_22(data_dir):
     assert _sha(settings.database_path) == before
 
 
+def test_csv_replacement_chars_in_unused_columns_are_persisted_def_claude_02(data_dir):
+    header = [*STUDENT_HEADER, "OBSERVA�AO"]
+    students = [
+        [
+            *student_row("Mestrado Profissional", BETA, "M1", "Est�dante", "", "2027", S1),
+            "obs ��",
+        ],  # usada + não usada na mesma linha: 3 ocorrências, 1 linha
+        [*student_row("Doutorado", GAMA, "D1", S2_NAME, "", "2027", S2), "�"],
+    ]
+    write_inc02_dataset(
+        data_dir,
+        [faculty_row("T1", T1_NAME, T1, "01/01/2029")],
+        students,
+        [Cv(T1, T1_NAME, updated="10112029")],
+        student_header=header,
+    )
+    settings = imported(data_dir)
+    model = model_for(settings)
+    with read_connection(settings.database_path) as conn:
+        q = indicators.quality_counts(conn, model)
+    est = next(r for r in q["csv"] if r["source"] == "estudantes")
+    assert (
+        est["header_replacement_chars"],
+        est["rows_with_replacement"],
+        est["data_replacement_chars"],
+    ) == (1, 2, 4)
+
+
 def test_csv_replacement_chars_and_date_divergence_ac02_23(data_dir):
     header = [*STUDENT_HEADER, "OBSERVA\ufffd\ufffdO"]
     students = [

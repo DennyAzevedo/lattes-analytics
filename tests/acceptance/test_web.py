@@ -68,12 +68,38 @@ def test_web_trigger_imports_and_page_shows_counts(dataset):
     assert status["running"] is False and status["last_attempt"]["status"] == "success"
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [
+        # Navegador real: Referrer-Policy no-referrer => Origin "null" e sem Referer.
+        {"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+        {"Sec-Fetch-Site": "same-origin"},
+        {"Origin": "http://127.0.0.1:8081", "Sec-Fetch-Site": "same-origin"},
+        {},  # cliente local sem cabeçalhos de navegador
+    ],
+)
+def test_legitimate_browser_trigger_is_accepted_def_claude_01(dataset, headers):
+    settings, _ = dataset
+    client = _client(settings)
+    response = client.post("/importacao", follow_redirects=False, headers=headers)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/?importacao=iniciada"
+    _wait_idle(settings)
+    page = client.get("/")
+    assert "Última tentativa" in page.text and "Reimportar dados" in page.text
+    assert client.get("/api/importacao/status").json()["last_attempt"]["trigger"] == "web"
+
+
 def test_cross_origin_trigger_is_rejected(dataset):
     settings, _ = dataset
     client = _client(settings)
     response = client.post("/importacao", headers={"Origin": "http://evil.example"})
     assert response.status_code == 403
     response = client.post("/importacao", headers={"Sec-Fetch-Site": "cross-site"})
+    assert response.status_code == 403
+    response = client.post(
+        "/importacao", headers={"Origin": "null", "Sec-Fetch-Site": "cross-site"}
+    )
     assert response.status_code == 403
     assert not settings.database_path.exists()
 

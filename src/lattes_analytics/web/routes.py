@@ -51,13 +51,18 @@ def _settings(request: Request) -> Settings:
 
 
 def _same_origin(request: Request) -> bool:
-    """Mitigação de CSRF para a única ação de escrita (disparo de importação)."""
+    """Mitigação simples de CSRF para a única ação de escrita (disparo de importação).
+
+    Recusa apenas sinais explícitos de outro site. Com `Referrer-Policy: no-referrer`
+    os navegadores enviam `Origin: null` e nenhum Referer no POST do próprio formulário
+    (DEF-CLAUDE-01); esse caso é aceito.
+    """
     if request.headers.get("sec-fetch-site") == "cross-site":
         return False
-    source = request.headers.get("origin") or request.headers.get("referer")
-    if not source:
-        return True  # clientes não-navegador (ex.: curl local)
-    return urlsplit(source).netloc == request.headers.get("host", "")
+    origin = request.headers.get("origin")
+    if not origin or origin == "null":
+        return True  # formulário local com no-referrer ou cliente não-navegador
+    return urlsplit(origin).netloc == request.headers.get("host", "")
 
 
 def _status_payload(settings: Settings) -> dict[str, Any]:

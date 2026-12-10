@@ -104,9 +104,11 @@ conflito entre linhas CSV, inválida, ausente, XML indisponível), nunca a subst
 não tem coluna de atualização na especificação e não é lido para isso.
 
 U+FFFD nos CSVs: arquivos afetados, linhas de dados afetadas, ocorrências em campos de dados e no
-cabeçalho, contados separadamente (total = dados + cabeçalho, rotulado). Somente colunas lidas
-pelo importador são inspecionadas nos dados (colunas como CPF nunca são lidas); o cabeçalho é
-inspecionado inteiro. Texto não é reconstruído.
+cabeçalho, contados separadamente (total = dados + cabeçalho, rotulado). Todas as colunas dos
+registros de dados são inspecionadas, inclusive as não persistidas (ex.: CPF), somente para
+contagem: o valor dessas colunas não é armazenado nem copiado para o problema. Uma linha com várias
+ocorrências conta uma vez em "linhas afetadas". O cabeçalho é inspecionado inteiro. Arquivos não
+são alterados e o texto não é reconstruído.
 
 ## Filtros
 

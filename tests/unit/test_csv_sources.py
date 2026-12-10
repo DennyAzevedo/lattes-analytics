@@ -49,6 +49,50 @@ def test_replacement_character_is_reported_not_fixed(tmp_path):
     assert "\ufffd" not in replacement[0].description  # valor não é copiado para o problema
 
 
+def test_replacement_chars_counted_in_all_columns_def_claude_02(tmp_path):
+    """U+FFFD em colunas usadas e não usadas, múltiplas por linha e no cabeçalho."""
+    header = [*STUDENT_HEADER, "OBSERVA��O"]  # coluna extra não mapeada
+    rows = [[*r, "obs"] for r in STUDENT_ROWS[:4]]
+    rows[0][1] = "Nome �"  # usada (nome): 1
+    rows[0][7] = "000.000.000-0�"  # não usada (CPF), mesma linha: 1
+    rows[1][8] = "���"  # somente coluna não usada: 3
+    rows[2][3] = "Curso � e �"  # usada, duas ocorrências na mesma célula: 2
+    original = csv_bytes(header, rows)
+    path = _write(tmp_path, original)
+    table = read_csv(path, ESTUDANTES_SPEC)
+    assert table.header_replacement_chars == 2  # separado dos dados
+    assert table.data_replacement_chars == 7
+    assert table.rows_with_replacement == 3  # linha com várias ocorrências conta uma vez
+    cells = [i for i in table.issues if i.category == "replacement_character"]
+    assert [i.reference.rsplit(":", 1)[1] for i in cells] == [
+        "Nome",
+        "CPF",
+        header[8],
+        "Curso",
+    ]
+    assert all("�" not in i.description for i in cells)
+    assert sum(i.category == "replacement_character_header" for i in table.issues) == 1
+    assert table.rows[0].values["name"] == "Nome �"  # sem reconstrução
+    assert "000.000.000-0�" not in str(table.rows[0].values)  # CPF segue não lido
+    assert path.read_bytes() == original  # arquivo original intacto
+
+
+def test_replacement_char_in_field_beyond_header_is_counted(tmp_path):
+    rows = [[*STUDENT_ROWS[0], "�"]]
+    table = read_csv(_write(tmp_path, csv_bytes(STUDENT_HEADER, rows)), ESTUDANTES_SPEC)
+    assert (table.data_replacement_chars, table.rows_with_replacement) == (1, 1)
+    assert table.header_replacement_chars == 0
+
+
+def test_no_replacement_chars_yields_zero_counts(tmp_path):
+    table = read_csv(_write(tmp_path, csv_bytes(STUDENT_HEADER, STUDENT_ROWS)), ESTUDANTES_SPEC)
+    assert (
+        table.header_replacement_chars,
+        table.data_replacement_chars,
+        table.rows_with_replacement,
+    ) == (0, 0, 0)
+
+
 def test_blank_rows_are_skipped_and_counted(tmp_path):
     content = csv_bytes(
         STUDENT_HEADER, [STUDENT_ROWS[0], [""] * len(STUDENT_HEADER), STUDENT_ROWS[1]]
