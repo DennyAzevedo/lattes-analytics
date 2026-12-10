@@ -1,5 +1,5 @@
 {% extends "_page.html" %}
-{% from "_ui.html" import educations_table, supervision_table, relation_table, person_link %}
+{% from "_ui.html" import educations_table, supervision_table, relation_table, work_table, project_table, person_link %}
 {% block heading %}{% if profile %}{{ profile.person.name or "(sem nome)" }} <span class="small text-body-secondary">docente</span>{% else %}Perfil não encontrado{% endif %}{% endblock %}
 {% block page %}
 {% if not profile %}<div class="alert alert-secondary">Docente não encontrado. <a href="/docentes">Voltar à lista</a>.</div>{% else %}
@@ -14,5 +14,11 @@
 <p class="small">{{ profile.occurrences_total }} ocorrência(s). {% for r in profile.occurrence_matrix %}{{ label(r.category) }}/{{ label(r.situation) }}: {{ r.count }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
 {{ supervision_table("Ocorrências associadas a vínculo institucional (confirmadas).", profile.confirmed) }}
 {{ supervision_table("Demais ocorrências: candidatas, ambíguas, externas e não associadas (seção separada; não entram em totais confirmados).", profile.others) }}
+<h2 class="h5">Produção (obras únicas)</h2>
+<p class="small">{{ research.works | length }} obra(s) única(s) com esta pessoa confirmada (titular ou coautoria por ID); {{ research.raw_own }} registro(s) bruto(s) no próprio currículo.
+  {% for r in research.by_category %}{{ label(r.key) }}: {{ r.count }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+{{ work_table("Produção curricular (toda a carreira).", research.works, temporal=False) }}
+<h2 class="h5">Projetos</h2>
+{{ project_table("Projetos únicos com esta pessoa confirmada (titular do registro ou integrante por ID).", research.projects, show_role=True) }}
 {% endif %}
 {% endblock %}

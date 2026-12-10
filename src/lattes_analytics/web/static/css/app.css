@@ -4,3 +4,8 @@ td.text-end { font-variant-numeric: tabular-nums; }
 svg.bar rect { fill: var(--bs-primary); }
 .w-40 { width: 40%; }
 .chart-table td:last-child { min-width: 6rem; }
+svg.collab-graph { width: 100%; max-width: 560px; height: auto; display: block; }
+svg.collab-graph line { stroke: var(--bs-secondary-color); stroke-opacity: 0.6; }
+svg.collab-graph circle.node-faculty { fill: var(--bs-primary); }
+svg.collab-graph circle.node-student { fill: var(--bs-success); }
+svg.collab-graph text { font-size: 10px; fill: var(--bs-body-color); }

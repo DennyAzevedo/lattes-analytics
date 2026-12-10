@@ -1,4 +1,4 @@
-"""Modelo analítico do INC-02, construído a partir do banco publicado (somente leitura).
+"""Modelo analítico (INC-02/03), construído a partir do banco publicado (somente leitura).
 
 Regras implementadas aqui (uma única vez, usadas por cards, tabelas, gráficos e perfis):
 - situação curricular de cada vínculo (§4: CONCLUSAO_IDENTIFICADA, EM_ANDAMENTO_SEGUNDO_LATTES,
@@ -21,6 +21,8 @@ from datetime import date, datetime
 from functools import cached_property
 
 from lattes_analytics.analytics.context import InstitutionConfig
+from lattes_analytics.analytics.production import Production, build_production
+from lattes_analytics.analytics.projects import Projects, build_projects
 from lattes_analytics.ingestion.ids import is_valid_lattes_id
 from lattes_analytics.ingestion.text import REPLACEMENT_CHAR, normalize_text
 
@@ -261,6 +263,8 @@ class Model:
     educations: list[Education]
     supervisions: list[Supervision]
     relations: dict[tuple[int, int], Relation]
+    production: Production  # INC-03: obras únicas e ocorrências
+    projects: Projects  # INC-03: projetos consolidados e registros
 
     @cached_property
     def enrollment_by_id(self) -> dict[int, Enrollment]:
@@ -670,4 +674,14 @@ def build_model(conn: sqlite3.Connection, config: InstitutionConfig, reference: 
             rel.supervision_ids.append(s.id)
             if s.role != "DESCONHECIDO":
                 rel.roles.add(s.role)
-    return Model(reference, config, persons, enrollments, educations, supervisions, relations)
+    return Model(
+        reference,
+        config,
+        persons,
+        enrollments,
+        educations,
+        supervisions,
+        relations,
+        build_production(conn, persons),
+        build_projects(conn, persons),
+    )

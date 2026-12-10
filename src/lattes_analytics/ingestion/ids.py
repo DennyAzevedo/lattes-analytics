@@ -34,3 +34,32 @@ def parse_lattes_id(raw: str | None) -> LattesId:
     if match:
         return LattesId(match.group(1), "valid", "url")
     return LattesId(None, "invalid")
+
+
+# --- DOI (INC-03): somente normalização sintática; nenhuma consulta externa -------------------
+
+_DOI = re.compile(r"10\.[0-9]{4,9}/\S+")
+_DOI_PREFIXES = (
+    "https://doi.org/",
+    "http://doi.org/",
+    "https://dx.doi.org/",
+    "http://dx.doi.org/",
+    "doi.org/",
+    "doi:",
+)
+
+
+def normalize_doi(raw: str | None) -> str | None:
+    """DOI válido normalizado (minúsculas, sem prefixo de resolvedor) ou None.
+
+    O valor original é preservado à parte; valores fora do padrão `10.<registrante>/<sufixo>`
+    são inválidos e nunca usados como evidência de identidade.
+    """
+    if raw is None:
+        return None
+    value = raw.strip().casefold()
+    for prefix in _DOI_PREFIXES:
+        if value.startswith(prefix):
+            value = value[len(prefix) :].strip()
+            break
+    return value if _DOI.fullmatch(value) else None

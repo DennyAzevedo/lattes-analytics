@@ -1,4 +1,4 @@
-# Operação — INC-01 (fundação e ingestão) e INC-02 (visão geral e perfis)
+# Operação — INC-01 (ingestão), INC-02 (visão geral e perfis) e INC-03 (produção)
 
 Requisito na máquina de destino: Docker com Compose. Python, uv e Node **não** são necessários no host.
 
@@ -26,7 +26,7 @@ servidores DNS IPv6 inalcançáveis. Contorno sem alterar a configuração do Do
 
 ```bash
 docker build --network host --target runtime \
-  --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) -t lattes-claude-app:0.2.0 .
+  --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) -t lattes-claude-app:0.3.0 .
 docker compose up -d --no-build
 ```
 
@@ -152,15 +152,18 @@ local, em `environment`).
 | `/orientacoes` | Ocorrências, identidade, relações, pares e evidências (BF-04) |
 | `/formacao` | Formação acadêmica por categoria/situação/instituição/curso/ano (BF-05) |
 | `/qualidade` | Atualização, CSV × XML, U+FFFD e arquivos (BF-06) |
+| `/producao` | INC-03: registros brutos × obras únicas, categorias, evolução anual, por docente/discente/nível/turma, relação com o ingresso, Qualis |
+| `/colaboracao` | INC-03: pares de coautoria interna, tipos, matriz, rede SVG e candidatos nominais |
+| `/projetos` | INC-03: projetos únicos, natureza, situação, início, financiadores, participantes e papéis |
 
 `{id}` é o identificador interno da pessoa (não é ID Lattes nem CPF). Filtros são parâmetros GET;
 valores inválidos são ignorados e sinalizados. A metodologia está em `docs/METHODOLOGY.md`.
 
 ### Mudança de esquema
 
-O INC-02 usa o esquema SQLite versão 2. Uma base publicada pelo INC-01 continua servindo `/` e
-`/importacao/problemas`; as páginas do INC-02 pedem reimportação até que ela seja feita
-(`docker compose exec app lattes-analytics import`).
+O INC-03 usa o esquema SQLite versão 3 (DOI/Qualis em `publications`). Uma base publicada por
+versão anterior continua servindo `/` e `/importacao/problemas`; as páginas analíticas pedem
+reimportação até que ela seja feita (`docker compose exec app lattes-analytics import`).
 
 ### Validação local com a base real (somente o operador)
 
@@ -176,7 +179,7 @@ Inclui:
 
 Não inclui:
 - dashboards finais;
-- deduplicação de obras e projetos;
+- deduplicação de obras e projetos (entregue no INC-03);
 - métricas consolidadas;
 - exportações CSV/XLSX/HTML;
 - classificação de carreira;

@@ -6,7 +6,11 @@ import json
 import sqlite3
 from typing import Any
 
-from lattes_analytics.ingestion.xml_parser import EVENT_PARTICIPATION_TAGS, PRODUCTION_CATEGORIES
+from lattes_analytics.ingestion.xml_parser import (
+    EVENT_PARTICIPATION_TAGS,
+    KNOWN_PRODUCTION_TAGS,
+    PRODUCTION_CATEGORIES,
+)
 
 
 def _scalar(conn: sqlite3.Connection, sql: str, params: tuple[Any, ...] = ()) -> int:
@@ -88,7 +92,8 @@ def collect_summary(conn: sqlite3.Connection) -> dict[str, Any]:
         },
         "raw_counts": {
             "publications_by_category": {
-                c.tag: publications.get(c.tag, 0) for c in PRODUCTION_CATEGORIES
+                **{c.tag: publications.get(c.tag, 0) for c in PRODUCTION_CATEGORIES},
+                **{k: v for k, v in sorted(publications.items()) if k not in KNOWN_PRODUCTION_TAGS},
             },
             "publication_authors": _scalar(conn, "SELECT COUNT(*) FROM publication_authors"),
             "projects": _scalar(conn, "SELECT COUNT(*) FROM projects"),

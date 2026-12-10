@@ -1,0 +1,70 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import card, bars, person_link, project_table %}
+{% block page %}
+{% set g = view.global %}{% set s = view.segment %}
+<div class="alert alert-info small">
+  <strong>Registro bruto</strong> = um projeto declarado em um currículo. Registros de currículos diferentes formam um <strong>projeto único</strong> somente com título normalizado,
+  natureza e ano de início iguais, fim e instituição sem conflito e ao menos um integrante em comum. Título semelhante não basta.
+  Ausência de financiador significa <strong>financiamento não informado</strong>, não ausência de financiamento. Financiamento de projeto não equivale a bolsa individual.
+</div>
+
+<section class="mb-4" aria-labelledby="t-global">
+  <h2 id="t-global" class="h5">Métricas globais <span class="small text-body-secondary">(não variam com filtros)</span></h2>
+  <div class="row row-cols-2 row-cols-md-4 g-3 mb-2">
+    {{ card("Registros brutos", g.raw) }}
+    {{ card("Projetos únicos", g.unique) }}
+    {{ card("Projetos em mais de um currículo", g.shared) }}
+    {{ card("Colisões de chave", g.collisions, "mantidos separados") }}
+  </div>
+</section>
+
+<section class="mb-4" aria-labelledby="t-recorte">
+  <h2 id="t-recorte" class="h5">Recorte selecionado</h2>
+  <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
+    {{ card("Projetos únicos", s.unique) }}
+    {{ card("Registros brutos", s.raw, "de pessoas da população") }}
+    {{ card("Com ≥ 2 pesquisadores cadastrados", s.shared_internal) }}
+    {{ card("Com docentes e discentes", s.mixed) }}
+    {{ card("Financiamento informado", s.funded) }}
+    {{ card("Financiamento não informado", s.not_informed) }}
+    {{ card("Sem ano de início", s.without_year, "fora do período filtrado" if s.excluded_without_year else "") }}
+  </div>
+  <div class="row">
+    <div class="col-lg-4">{{ bars("Projetos por natureza (valor original).", view.by_nature, value_label="Projetos") }}</div>
+    <div class="col-lg-4">{{ bars("Projetos por situação.", view.by_situation, value_label="Projetos") }}</div>
+    <div class="col-lg-4">{{ bars("Projetos por ano de início.", view.by_year, columns=[("raw", "Registros")], value_label="Projetos") }}</div>
+  </div>
+</section>
+
+<section class="mb-4" aria-labelledby="t-fin">
+  <h2 id="t-fin" class="h5">Financiadores</h2>
+  <div class="table-responsive"><table class="table table-sm small">
+    <caption>Instituições financiadoras informadas (projetos únicos por instituição; um projeto pode ter várias).</caption>
+    <thead><tr><th scope="col">Instituição</th><th scope="col">Natureza informada</th><th scope="col" class="text-end">Projetos</th></tr></thead>
+    <tbody>{% for r in view.funders %}<tr><td>{{ r.key }}</td><td>{% for n in r.natures %}{{ label(n) }}{% if not loop.last %}; {% endif %}{% else %}não informada{% endfor %}</td><td class="text-end">{{ r.count }}</td></tr>{% else %}<tr><td colspan="3" class="text-body-secondary">Nenhum financiador informado no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+
+<section class="mb-4" aria-labelledby="t-part">
+  <h2 id="t-part" class="h5">Participantes e papéis</h2>
+  <div class="row">
+    <div class="col-lg-6">{{ bars("Integrantes distintos por projeto, segundo a identificação (interno = pessoa cadastrada confirmada).", view.members, value_label="Integrantes") }}</div>
+    <div class="col-lg-6">{{ bars("Papéis declarados (FLAG-RESPONSAVEL).", view.roles, value_label="Integrantes") }}</div>
+  </div>
+  <div class="row">
+    {% for title, rows, kind in (("Por docente", view.faculty, "docente"), ("Por discente", view.students, "discente")) %}
+    <div class="col-lg-6"><div class="table-responsive"><table class="table table-sm small">
+      <caption>{{ title }}: projetos únicos (não aditivos entre pessoas).</caption>
+      <thead><tr><th scope="col">Pessoa</th><th scope="col" class="text-end">Projetos</th><th scope="col" class="text-end">Com financiamento informado</th><th scope="col" class="text-end">Com discentes</th></tr></thead>
+      <tbody>{% for r in rows %}<tr><td>{{ person_link(r.person, kind) }}</td><td class="text-end">{{ r.count }}</td><td class="text-end">{{ r.funded }}</td><td class="text-end">{{ r.with_students }}</td></tr>{% else %}<tr><td colspan="4" class="text-body-secondary">Nenhum.</td></tr>{% endfor %}</tbody>
+    </table></div></div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="mb-4" aria-labelledby="t-lista">
+  <h2 id="t-lista" class="h5">Projetos únicos no recorte ({{ view.projects_total }})</h2>
+  {% if view.projects_total > view.limit %}<p class="small">Exibindo os primeiros {{ view.limit }}.</p>{% endif %}
+  {{ project_table("Projetos consolidados, financiadores informados e pesquisadores cadastrados confirmados.", view.projects) }}
+</section>
+{% endblock %}

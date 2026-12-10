@@ -1,4 +1,5 @@
-"""Rotas do INC-02: painel, perfis, orientações, formação e qualidade/atualização.
+"""Rotas do INC-02/03: painel, perfis, orientações, formação, qualidade, produção,
+colaboração e projetos.
 
 Somente leitura. Parâmetros são validados em `parse_filters`; regras ficam em `analytics/`.
 """
@@ -14,7 +15,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from lattes_analytics import __version__
-from lattes_analytics.analytics import indicators
+from lattes_analytics.analytics import indicators, research
 from lattes_analytics.analytics.filters import NO_YEAR, Filters, parse_filters
 from lattes_analytics.analytics.model import (
     EDUCATION_CATEGORIES,
@@ -51,6 +52,12 @@ def _options(model: Model) -> dict[str, Any]:
         "education_categories": (*EDUCATION_CATEGORIES, OTHER_EDUCATION),
         "education_statuses": EDUCATION_STATUSES,
         "supervision_groups": SUPERVISION_GROUPS,
+        "production_groups": research.GROUPS,
+        "production_categories": sorted(
+            {o.category for o in model.production.occurrences}, key=research.category_sort
+        ),
+        "project_natures": sorted({p.nature for p in model.projects.projects if p.nature}),
+        "project_situations": sorted({p.situation for p in model.projects.projects}),
     }
 
 
@@ -135,7 +142,7 @@ def _profile(request: Request, raw_id: str, kind: str) -> Response:
         profile = fn(model, pid)
         if profile is None:
             return {"profile": None, "_status": 404}
-        return {"profile": profile}
+        return {"profile": profile, "research": research.person_research(model, pid)}
 
     template = "docente.html" if kind == "docente" else "estudante.html"
     return _render(request, template, build, ("referencia",), title="Perfil")
@@ -198,4 +205,63 @@ def quality_page(request: Request) -> Response:
         build,
         ("perfil", "referencia"),
         title="Cobertura, atualização e qualidade",
+    )
+
+
+# --- INC-03 -----------------------------------------------------------------------------------
+
+_ENROLLMENT_FIELDS = ("ano", "nivel", "orientador")
+
+
+@router.get("/producao")
+def production_page(request: Request) -> Response:
+    return _render(
+        request,
+        "producao.html",
+        lambda m, f, _c: {"view": research.production_view(m, f)},
+        (
+            "perfil",
+            "prod_grupo",
+            "prod_categoria",
+            "periodo",
+            *_ENROLLMENT_FIELDS,
+        ),
+        title="Produção científica e técnica",
+    )
+
+
+@router.get("/colaboracao")
+def collaboration_page(request: Request) -> Response:
+    return _render(
+        request,
+        "colaboracao.html",
+        lambda m, f, _c: {"view": research.collaboration_view(m, f)},
+        (
+            "perfil",
+            "colab_tipo",
+            "min_obras",
+            "prod_grupo",
+            "prod_categoria",
+            "periodo",
+            *_ENROLLMENT_FIELDS,
+        ),
+        title="Colaboração acadêmica (coautoria)",
+    )
+
+
+@router.get("/projetos")
+def projects_page(request: Request) -> Response:
+    return _render(
+        request,
+        "projetos.html",
+        lambda m, f, _c: {"view": research.projects_view(m, f)},
+        (
+            "perfil",
+            "proj_natureza",
+            "proj_situacao",
+            "financiamento",
+            "periodo",
+            *_ENROLLMENT_FIELDS,
+        ),
+        title="Projetos e financiamento",
     )

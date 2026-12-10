@@ -1,0 +1,90 @@
+{% extends "_page.html" %}
+{% from "_ui.html" import card, bars, person_link, work_table %}
+{% block page %}
+{% set g = view.global %}{% set s = view.segment %}
+<div class="alert alert-info small">
+  <strong>Registro bruto</strong> = uma produção declarada em um currículo. <strong>Obra única</strong> = registros consolidados por DOI válido compatível ou por chave composta
+  (categoria, situação, título normalizado, ano, veículo e ao menos um autor em comum). Na dúvida, os registros ficam separados.
+  Produção curricular abrange toda a carreira e <strong>não equivale a produção no âmbito do programa</strong>. Tipos de produção distintos não são somados em um indicador único.
+</div>
+
+<section class="mb-4" aria-labelledby="t-global">
+  <h2 id="t-global" class="h5">Métricas globais <span class="small text-body-secondary">(não variam com filtros)</span></h2>
+  <div class="row row-cols-2 row-cols-md-4 g-3 mb-2">
+    {{ card("Registros brutos", g.raw, "ocorrências nos currículos") }}
+    {{ card("Obras únicas", g.unique, "após consolidação") }}
+    {{ card("Obras com mais de um registro", g.multi_source) }}
+    {{ card("Obras compartilhadas", g.shared, "≥ 2 pesquisadores cadastrados confirmados") }}
+    {{ card("Bibliográfica · técnica · artística", g.by_group.bibliographic ~ " · " ~ g.by_group.technical ~ " · " ~ g.by_group.artistic, "obras únicas por tipo") }}
+    {{ card("Obras sem ano", g.without_year, "sem informação temporal") }}
+    {{ card("Colisões de chave", g.collisions, "mesmo título/ano mantidos separados") }}
+    {{ card("DOIs conflitantes", g.doi_conflicts, "não usados como evidência") }}
+  </div>
+  {{ bars("Obras únicas por método de consolidação.", g.methods, value_label="Obras") }}
+</section>
+
+<section class="mb-4" aria-labelledby="t-recorte">
+  <h2 id="t-recorte" class="h5">Recorte selecionado</h2>
+  <p class="small">Obras com ao menos um pesquisador da população selecionada ({{ s.population }} pessoa(s); filtros de ingresso, nível e orientador restringem a população a discentes com vínculo compatível).</p>
+  <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
+    {{ card("Obras únicas no recorte", s.unique) }}
+    {{ card("Registros brutos no recorte", s.raw, "de pessoas da população") }}
+    {{ card("Obras compartilhadas", s.shared, "≥ 2 pesquisadores cadastrados") }}
+    {{ card("Pessoas com produção", s.persons_with_production) }}
+    {{ card("Bibliográfica · técnica · artística", s.by_group.bibliographic ~ " · " ~ s.by_group.technical ~ " · " ~ s.by_group.artistic) }}
+    {{ card("Artigos aceitos", s.accepted, s.accepted_linked ~ " com publicação correspondente (contados separadamente)") }}
+    {{ card("Sem informação temporal", s.without_year, "fora do período filtrado" if s.excluded_without_year else "obras sem ano no recorte") }}
+  </div>
+  <div class="row">
+    <div class="col-lg-6">{{ bars("Obras únicas por categoria original do XML (registros brutos ao lado).", s.by_category, columns=[("raw", "Registros")], value_label="Obras") }}</div>
+    <div class="col-lg-6">{{ bars("Evolução temporal: obras únicas por ano da produção (colunas por tipo; sem ano ao final).", s.by_year, columns=[("bibliographic", "Bibliog."), ("technical", "Técnica"), ("artistic", "Artística"), ("raw", "Registros")], value_label="Obras") }}</div>
+  </div>
+</section>
+
+<section class="mb-4" aria-labelledby="t-docentes">
+  <h2 id="t-docentes" class="h5">Produção por docente</h2>
+  <div class="table-responsive"><table class="table table-sm small">
+    <caption>Obras únicas com o docente confirmado (titular do registro ou coautor por ID). Totais por pessoa não são aditivos (obras compartilhadas).</caption>
+    <thead><tr><th scope="col">Docente</th><th scope="col" class="text-end">Obras</th><th scope="col" class="text-end">Bibliog.</th><th scope="col" class="text-end">Técnica</th><th scope="col" class="text-end">Artística</th><th scope="col" class="text-end">Compartilhadas</th><th scope="col" class="text-end">Registros no próprio currículo</th></tr></thead>
+    <tbody>{% for r in view.faculty %}<tr><td>{{ person_link(r.person, 'docente') }}</td><td class="text-end">{{ r.count }}</td><td class="text-end">{{ r.bibliographic }}</td><td class="text-end">{{ r.technical }}</td><td class="text-end">{{ r.artistic }}</td><td class="text-end">{{ r.shared }}</td><td class="text-end">{{ r.raw }}</td></tr>{% else %}<tr><td colspan="7" class="text-body-secondary">Nenhum docente no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+
+<section class="mb-4" aria-labelledby="t-discentes">
+  <h2 id="t-discentes" class="h5">Produção por discente e relação com o ingresso</h2>
+  <p class="small">Relação temporal com o <strong>primeiro ingresso</strong> conhecido (dos vínculos do recorte). “Posterior ao ingresso” não significa produção no âmbito do programa; produção no mesmo ano do ingresso tem ordem temporal indeterminada (só há o ano).</p>
+  <div class="table-responsive"><table class="table table-sm small">
+    <caption>Obras únicas por discente (produção curricular total e relação temporal).</caption>
+    <thead><tr><th scope="col">Discente</th><th scope="col" class="text-end">Obras (total)</th>{% for c in view.temporal_classes %}<th scope="col" class="text-end">{{ label(c) }}</th>{% endfor %}<th scope="col" class="text-end">Compartilhadas</th></tr></thead>
+    <tbody>{% for r in view.students %}<tr><td>{{ person_link(r.person, 'discente') }}</td><td class="text-end">{{ r.count }}</td>{% for c in view.temporal_classes %}<td class="text-end">{{ r[c] }}</td>{% endfor %}<td class="text-end">{{ r.shared }}</td></tr>{% else %}<tr><td colspan="8" class="text-body-secondary">Nenhum discente no recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="row">
+    {% for title, rows, ns in (("Por nível do vínculo", view.by_level, "level"), ("Por turma (ano de ingresso)", view.by_cohort, "")) %}
+    <div class="col-lg-6"><div class="table-responsive"><table class="table table-sm small">
+      <caption>{{ title }}: obras únicas de discentes com vínculo no grupo (uma pessoa com vários vínculos aparece em vários grupos; linhas não são aditivas).</caption>
+      <thead><tr><th scope="col">Grupo</th><th scope="col" class="text-end">Discentes</th><th scope="col" class="text-end">Com produção</th><th scope="col" class="text-end">Obras</th><th scope="col" class="text-end">Posteriores</th><th scope="col" class="text-end">Mesmo ano</th><th scope="col" class="text-end">Anteriores</th><th scope="col" class="text-end">Sem ano</th></tr></thead>
+      <tbody>{% for r in rows %}<tr><td>{{ label(r.key, ns) }}</td><td class="text-end">{{ r.students }}</td><td class="text-end">{{ r.with_production }}</td><td class="text-end">{{ r.count }}</td><td class="text-end">{{ r.POSTERIOR_AO_INGRESSO }}</td><td class="text-end">{{ r.MESMO_ANO_DO_INGRESSO }}</td><td class="text-end">{{ r.ANTERIOR_AO_INGRESSO }}</td><td class="text-end">{{ r.SEM_ANO_DA_PRODUCAO }}</td></tr>{% else %}<tr><td colspan="8" class="text-body-secondary">Nenhum vínculo no recorte.</td></tr>{% endfor %}</tbody>
+    </table></div></div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="mb-4" aria-labelledby="t-qualis">
+  <h2 id="t-qualis" class="h5">Qualis</h2>
+  {% if not view.qualis_available %}
+  <p class="small"><strong>Não disponível na fonte.</strong> Nenhum registro dos XMLs importados contém classificação Qualis explícita; nenhuma classificação é inferida ou consultada externamente.</p>
+  {% else %}
+  <div class="table-responsive"><table class="table table-sm small">
+    <caption>Obras únicas do recorte por valor Qualis original (atributo de origem indicado). Obras sem o atributo não aparecem.</caption>
+    <thead><tr><th scope="col">Valor original</th><th scope="col">Atributo de origem</th><th scope="col" class="text-end">Obras</th></tr></thead>
+    <tbody>{% for r in view.qualis %}<tr><td>{{ r.key }}</td><td>{{ r.context }}</td><td class="text-end">{{ r.count }}</td></tr>{% else %}<tr><td colspan="3" class="text-body-secondary">Não disponível na fonte para o recorte.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</section>
+
+<section class="mb-4" aria-labelledby="t-obras">
+  <h2 id="t-obras" class="h5">Obras únicas no recorte ({{ view.works_total }})</h2>
+  {% if view.works_total > view.limit %}<p class="small">Exibindo as primeiras {{ view.limit }}.</p>{% endif %}
+  {{ work_table("Obras únicas com pesquisadores confirmados, método de consolidação e número de registros de origem.", view.works) }}
+</section>
+{% endblock %}

@@ -67,14 +67,18 @@ def test_production_categories_fields_and_authors():
     assert by_cat["TRABALHO-TECNICO"][0]["title"] == "Parecer técnico sintético"
 
 
-def test_doi_issn_isbn_are_not_extracted():
+def test_issn_isbn_are_not_extracted_and_doi_is_preserved():
+    """INC-03: DOI passa a ser lido (original + normalizado); ISSN e ISBN continuam fora."""
     parsed = _parse(_cv("0000000000000101"))
     for p in parsed.publications:
-        flat = " ".join(str(v) for v in p.values())
+        flat = " ".join(str(v) for k, v in p.items() if k not in {"doi", "doi_raw"})
         assert "10.0000/ignorado" not in flat
         assert "00000000" not in flat.replace("0000000000000101", "").replace(
             "0000000000000201", ""
         )
+    article = next(p for p in parsed.publications if p["category"] == "ARTIGO-PUBLICADO")
+    assert (article["doi_raw"], article["doi"]) == ("10.0000/ignorado", "10.0000/ignorado")
+    assert article["qualis_raw"] is None  # sem atributo Qualis explícito na fonte
 
 
 def test_education_levels_including_professional_master_and_scholarship_tristate():

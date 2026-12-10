@@ -1,7 +1,8 @@
 """Extração de um currículo Lattes (um XML por vez) com defusedxml.
 
-Somente campos necessários aos módulos previstos são extraídos. DOI, ISSN, ISBN e Qualis
-não são lidos. Valores ausentes ficam None; nada é inferido.
+Somente campos necessários aos módulos previstos são extraídos. ISSN e ISBN não são lidos.
+DOI (INC-03) é preservado como valor original e normalizado apenas sintaticamente; Qualis só é
+registrado se existir atributo explícito na fonte. Valores ausentes ficam None; nada é inferido.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from typing import Any
 from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
+from lattes_analytics.ingestion.ids import normalize_doi
 from lattes_analytics.ingestion.text import REPLACEMENT_CHAR, clean, normalize_text
 
 ROOT_TAG = "CURRICULO-VITAE"
@@ -37,7 +39,7 @@ class XmlParseError(Exception):
 @dataclass(frozen=True)
 class ProductionCategory:
     tag: str
-    group: str  # bibliographic | technical
+    group: str  # bibliographic | technical | artistic
     status: str | None = None  # published | accepted
     vehicle: tuple[str, ...] = ()
     vehicle_type: str | None = None
@@ -99,6 +101,18 @@ PRODUCTION_CATEGORIES: tuple[ProductionCategory, ...] = (
     ProductionCategory(
         "APRESENTACAO-DE-TRABALHO", "technical", None, ("NOME-DO-EVENTO",), "evento", has_event=True
     ),
+    ProductionCategory("RELATORIO-DE-PESQUISA", "technical"),
+    ProductionCategory("DESENVOLVIMENTO-DE-MATERIAL-DIDATICO-OU-INSTRUCIONAL", "technical"),
+)
+KNOWN_PRODUCTION_TAGS = frozenset(c.tag for c in PRODUCTION_CATEGORIES)
+
+# INC-03: demais itens de produção (categoria = tag original) encontrados sob os agrupadores
+# de produção. Um item é qualquer elemento com filho DADOS-BASICOS*. Organização de evento
+# permanece em participações/eventos (INC-04), não em produção.
+PRODUCTION_CONTAINERS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("PRODUCAO-BIBLIOGRAFICA",), "bibliographic"),
+    (("PRODUCAO-TECNICA",), "technical"),
+    (("OUTRA-PRODUCAO", "PRODUCAO-ARTISTICA-CULTURAL"), "artistic"),
 )
 
 # --- Formação (FORMACAO-ACADEMICA-TITULACAO): todos os filhos são preservados por nível -----
@@ -196,6 +210,7 @@ EVENT_PARTICIPATION_TAGS = (
     "OUTRAS-PARTICIPACOES-EM-EVENTOS-CONGRESSOS",
     "ORGANIZACAO-DE-EVENTO",
 )
+_NOT_PRODUCTION = frozenset(EVENT_PARTICIPATION_TAGS)
 
 
 @dataclass
@@ -435,44 +450,87 @@ def _authors(elem: ET.Element) -> list[Record]:
     return authors
 
 
+def _qualis(attrs: dict[str, str]) -> tuple[str | None, str | None]:
+    """Somente atributo explícito com 'QUALIS' no nome: (valor original, nome do atributo)."""
+    for name in sorted(attrs):
+        if "QUALIS" in name.upper():
+            value = clean(attrs[name])
+            if value is not None:
+                return value, name
+    return None, None
+
+
+def _production_record(elem: ET.Element, cat: ProductionCategory, ordinal: int) -> Record:
+    basic = _children_attrs(elem, "DADOS-BASICOS")
+    detail = _children_attrs(elem, "DETALHAMENTO")
+    seq = clean(elem.attrib.get("SEQUENCIA-PRODUCAO"))
+    title = _first_prefixed(basic, "TITULO")
+    doi_raw = _first(basic, "DOI") or _first(detail, "DOI")
+    qualis_raw, qualis_context = _qualis({**detail, **basic})
+    return {
+        "category": cat.tag,
+        "category_group": cat.group,
+        "nature": _first(basic, "NATUREZA"),
+        "title": title,
+        "title_normalized": normalize_text(title) or None,
+        "year": to_int(_first_prefixed(basic, "ANO")),
+        "vehicle": _first(detail, *cat.vehicle) if cat.vehicle else None,
+        "vehicle_type": cat.vehicle_type,
+        "publisher": _first(detail, "NOME-DA-EDITORA"),
+        "country": _first_prefixed(basic, "PAIS"),
+        "language": _first(basic, "IDIOMA"),
+        "publication_status": cat.status,
+        "media": _first(basic, "MEIO-DE-DIVULGACAO"),
+        "event_name": _first(detail, "NOME-DO-EVENTO") if cat.has_event else None,
+        "event_city": _first(detail, "CIDADE-DO-EVENTO", "CIDADE-DA-APRESENTACAO")
+        if cat.has_event
+        else None,
+        "event_year": to_int(_first(detail, "ANO-DE-REALIZACAO")) if cat.has_event else None,
+        "event_classification": _first(detail, "CLASSIFICACAO-DO-EVENTO")
+        if cat.has_event
+        else None,
+        "doi_raw": doi_raw,
+        "doi": normalize_doi(doi_raw),
+        "qualis_raw": qualis_raw,
+        "qualis_context": qualis_context,
+        "xml_ref": _ref(cat.tag, ordinal, seq),
+        "sequence": seq,
+        "authors": _authors(elem),
+    }
+
+
+def _is_item(elem: ET.Element) -> bool:
+    return any(child.tag.startswith("DADOS-BASICOS") for child in elem)
+
+
+def _unmapped_items(container: ET.Element, found: list[ET.Element]) -> None:
+    """Itens de produção com tag não mapeada; não desce em itens já reconhecidos."""
+    for child in container:
+        if child.tag in KNOWN_PRODUCTION_TAGS or child.tag in _NOT_PRODUCTION:
+            continue
+        if _is_item(child):
+            found.append(child)
+        else:
+            _unmapped_items(child, found)
+
+
 def _publications(root: ET.Element) -> list[Record]:
     records: list[Record] = []
     for cat in PRODUCTION_CATEGORIES:
         for ordinal, elem in enumerate(root.iter(cat.tag), start=1):
-            basic = _children_attrs(elem, "DADOS-BASICOS")
-            detail = _children_attrs(elem, "DETALHAMENTO")
-            seq = clean(elem.attrib.get("SEQUENCIA-PRODUCAO"))
-            title = _first_prefixed(basic, "TITULO")
-            records.append(
-                {
-                    "category": cat.tag,
-                    "category_group": cat.group,
-                    "nature": _first(basic, "NATUREZA"),
-                    "title": title,
-                    "title_normalized": normalize_text(title) or None,
-                    "year": to_int(_first_prefixed(basic, "ANO")),
-                    "vehicle": _first(detail, *cat.vehicle) if cat.vehicle else None,
-                    "vehicle_type": cat.vehicle_type,
-                    "publisher": _first(detail, "NOME-DA-EDITORA"),
-                    "country": _first_prefixed(basic, "PAIS"),
-                    "language": _first(basic, "IDIOMA"),
-                    "publication_status": cat.status,
-                    "media": _first(basic, "MEIO-DE-DIVULGACAO"),
-                    "event_name": _first(detail, "NOME-DO-EVENTO") if cat.has_event else None,
-                    "event_city": _first(detail, "CIDADE-DO-EVENTO", "CIDADE-DA-APRESENTACAO")
-                    if cat.has_event
-                    else None,
-                    "event_year": to_int(_first(detail, "ANO-DE-REALIZACAO"))
-                    if cat.has_event
-                    else None,
-                    "event_classification": _first(detail, "CLASSIFICACAO-DO-EVENTO")
-                    if cat.has_event
-                    else None,
-                    "xml_ref": _ref(cat.tag, ordinal, seq),
-                    "sequence": seq,
-                    "authors": _authors(elem),
-                }
-            )
+            records.append(_production_record(elem, cat, ordinal))
+    ordinals: dict[str, int] = defaultdict(int)
+    for path, group in PRODUCTION_CONTAINERS:
+        containers = [root]
+        for tag in path:
+            containers = [c for parent in containers for c in parent.findall(tag)]
+        found: list[ET.Element] = []
+        for container in containers:
+            _unmapped_items(container, found)
+        for elem in found:
+            ordinals[elem.tag] += 1
+            generic = ProductionCategory(elem.tag, group)
+            records.append(_production_record(elem, generic, ordinals[elem.tag]))
     return records
 
 

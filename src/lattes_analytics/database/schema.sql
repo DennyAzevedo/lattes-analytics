@@ -1,4 +1,4 @@
--- Lattes Analytics — esquema SQLite (versão 2, INC-02).
+-- Lattes Analytics — esquema SQLite (versão 3, INC-03).
 -- IDs Lattes e matrículas são TEXT. Desconhecido = NULL. Origem preservada em cada ocorrência.
 
 CREATE TABLE researchers (
@@ -117,12 +117,12 @@ CREATE TABLE professional_activities (
 CREATE INDEX idx_professional_researcher ON professional_activities(researcher_id);
 CREATE INDEX idx_professional_institution ON professional_activities(institution_id);
 
--- INC-01: uma linha por ocorrência bruta; a deduplicação (INC-03) consolidará obras
--- mantendo todas as origens em publication_sources.
+-- Uma linha por ocorrência bruta (registro curricular). A deduplicação do INC-03 é calculada
+-- na camada analítica sobre estas ocorrências, preservando todas as origens.
 CREATE TABLE publications (
     id INTEGER PRIMARY KEY,
     category TEXT NOT NULL,
-    category_group TEXT NOT NULL CHECK (category_group IN ('bibliographic', 'technical')),
+    category_group TEXT NOT NULL CHECK (category_group IN ('bibliographic', 'technical', 'artistic')),
     nature TEXT,
     title TEXT,
     title_normalized TEXT,
@@ -137,9 +137,14 @@ CREATE TABLE publications (
     event_name TEXT,
     event_city TEXT,
     event_year INTEGER,
-    event_classification TEXT
+    event_classification TEXT,
+    doi_raw TEXT,                    -- INC-03: valor original
+    doi TEXT,                        -- INC-03: DOI sintaticamente válido e normalizado
+    qualis_raw TEXT,                 -- INC-03: somente se explícito na fonte
+    qualis_context TEXT              -- atributo de origem do valor Qualis
 );
 CREATE INDEX idx_publications_category_year ON publications(category, year);
+CREATE INDEX idx_publications_doi ON publications(doi);
 CREATE INDEX idx_publications_title_normalized ON publications(title_normalized);
 
 CREATE TABLE publication_authors (

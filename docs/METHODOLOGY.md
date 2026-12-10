@@ -110,6 +110,62 @@ contagem: o valor dessas colunas não é armazenado nem copiado para o problema.
 ocorrências conta uma vez em "linhas afetadas". O cabeçalho é inspecionado inteiro. Arquivos não
 são alterados e o texto não é reconstruído.
 
+## Produção (INC-03)
+
+Registro bruto = um item de produção em um currículo (`publications` + `publication_sources`).
+Categoria = tag original do XML; além das categorias mapeadas, todo item com `DADOS-BASICOS*` sob
+`PRODUCAO-BIBLIOGRAFICA`, `PRODUCAO-TECNICA` ou `OUTRA-PRODUCAO/PRODUCAO-ARTISTICA-CULTURAL` é
+extraído com a própria tag (tipo bibliográfico, técnico ou artístico). `ORGANIZACAO-DE-EVENTO` e
+participações em eventos permanecem fora da produção. Tipos e categorias são exibidos separadamente.
+
+Deduplicação (camada analítica, determinística, sem similaridade textual nem serviço externo):
+1. DOI: valor original preservado; normalizado apenas sintaticamente (`10.<4-9 dígitos>/<sufixo>`,
+   minúsculas, sem prefixo de resolvedor). Registros com o mesmo DOI viram uma obra se tiverem a
+   mesma categoria, título normalizado igual e anos iguais ou ausentes; caso contrário o DOI é
+   marcado como conflitante e não é usado.
+2. Chave composta: categoria + situação (publicado/aceito) + título normalizado + ano, com veículo
+   igual (categorias com veículo), ao menos um autor inequívoco em comum (ID Lattes válido, titular
+   ou nome completo normalizado sem homônimo no cadastro), sem DOIs válidos diferentes e sem o mesmo
+   nome com IDs diferentes. Agrupamento guloso sem transitividade: cada registro precisa ser
+   compatível com todos os demais da obra.
+3. Sem título, ano ou veículo exigido: registro separado (`Dados insuficientes`).
+4. Aceitos e publicados nunca são unidos; a correspondência (DOI igual ou título + autoria
+   compatível, única) é apenas sinalizada.
+5. Cada obra mantém todos os registros de origem (arquivo e referência XML).
+
+Pesquisadores de uma obra (confirmados) = titulares dos registros + coautores com ID Lattes válido
+do cadastro. Coautor só por nome único = candidato nominal (exibido à parte, nunca confirmado);
+nome de homônimos = ambíguo; ID válido fora do cadastro ou ID e nome de pessoas diferentes = não
+associado. Produção por pessoa = obras únicas com a pessoa confirmada (não aditiva).
+
+Relação temporal discente: ano da obra × **primeiro** ano de ingresso conhecido (dos vínculos do
+recorte quando há filtro de vínculo): anterior, mesmo ano (ordem indeterminada), posterior, obra
+sem ano, ingresso sem ano. "Posterior" não significa produção no âmbito do programa. Conclusão
+ausente não é presumida. Atribuição a um vínculo específico só quando um único vínculo tem
+ingresso anterior ao ano da obra e conclusão identificada posterior ou ausente, sem vínculo com
+ingresso/conclusão no mesmo ano; caso contrário, "não atribuída". Obras de estudante com vários
+vínculos contam uma vez; tabelas por nível e turma não são aditivas.
+
+Qualis: somente atributo explícito no XML cujo nome contém `QUALIS` (valor original e atributo
+de origem). Sem esse atributo: "Não disponível na fonte". Nada é inferido ou consultado.
+
+## Colaboração (INC-03)
+
+Par = duas pessoas cadastradas distintas, ambas confirmadas na mesma obra única; peso = obras
+únicas compartilhadas. Obra com n pesquisadores gera n(n-1)/2 pares e continua contando uma vez
+no agregado. Tipos docente-docente, docente-discente e discente-discente podem se sobrepor para
+quem tem os dois papéis. Orientações, instituição comum ou projetos não geram coautoria.
+Candidatos nominais formam uma lista separada. O perfil filtra os dois membros do par.
+
+## Projetos (INC-03)
+
+Registro bruto = `PROJETO-DE-PESQUISA` em um currículo. Projeto único somente com título
+normalizado, natureza e ano de início iguais, ano de fim e instituição (da atuação) sem conflito e
+ao menos um integrante inequívoco em comum; título semelhante ou igual não basta. Situação
+divergente entre registros é exibida como tal. Sem financiador declarado = "financiamento não
+informado" (nunca "sem financiamento"); financiamento de projeto não é bolsa individual. Papéis
+vêm de `FLAG-RESPONSAVEL` (responsável, integrante, não informado ou divergente).
+
 ## Filtros
 
 | Filtro | Afeta |
@@ -121,6 +177,10 @@ são alterados e o texto não é reconstruído.
 | Atualização | Pessoas no recorte de perfil/cobertura e listagens |
 | Categoria/situação de formação | Registros de formação |
 | Categoria/situação de orientação | Ocorrências curriculares |
+| Tipo/categoria de produção, período (ano da obra) | Obras únicas e registros (obras sem ano saem do período e são contadas à parte) |
+| Tipo de colaboração, mínimo de obras por par | Pares de coautoria |
+| Natureza, situação, financiamento, período (início) | Projetos únicos |
+| Ingresso, nível, orientador (produção/projetos) | Restringem a população a discentes com vínculo compatível |
 
 Métricas globais do painel são fixas e rotuladas. Filtros de vínculo não alteram o total de
 docentes nem a carreira inteira dos docentes. Relações candidatas sem vínculo não entram em
@@ -138,5 +198,11 @@ contêm nomes nem IDs.
 - Associações XML dependem da configuração institucional e da grafia exata do curso (ou aliases).
 - Códigos de curso/instituição do Lattes não são usados para associação (namespace não comprovado).
 - Gráficos são barras SVG servidas localmente; Plotly.js não foi necessário neste incremento.
+- INC-03: deduplicação calculada na consulta (com cache por versão do banco); esquema 3 adiciona
+  `doi_raw`, `doi`, `qualis_raw`, `qualis_context` em `publications` e o tipo `artistic`.
+- Autores sem ID que coincidem só pelo nome não confirmam coautoria; obras realmente compartilhadas
+  sem ID nem nome completo coincidente permanecem separadas (conservador).
+- A rede de coautoria é um SVG simples (layout circular, até 40 nós); NetworkX/Plotly não foram
+  necessários.
 - Duas tabelas auxiliares foram adicionadas (`registry_update_dates`, `csv_quality`) e
   `supervisions` ganhou colunas (esquema 2); a semântica das 17 tabelas não mudou.
